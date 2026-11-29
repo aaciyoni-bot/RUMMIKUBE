@@ -1012,7 +1012,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v196';
+        window.__APP_VER = 'v197';
         // ── עדכון-אוטומטי מלא: בלי כפתור, בלי באנר בפרונט. ──
         // בכל כניסה בודקים את הגרסה החיה (fetch עם no-store שעוקף SW תקוע);
         // אם יש חדשה — מריצים עדכון אוטומטי עם פס-התקדמות מתמלא ("מעדכן גרסה…"),
@@ -3878,6 +3878,44 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 </div>
             </section>;
         }
+        function AccountDeletionRequest() {
+            const [step,setStep]=useState('closed');
+            const [received,setReceived]=useState('');
+            const [error,setError]=useState('');
+            const send=async()=>{
+                setStep('sending');setError('');
+                try {
+                    const reply=await window.fb.httpsCallable(window.fb.functions,'requestAccountDeletion')({confirmed:true});
+                    setReceived(new Date(reply.data.receivedAt).toLocaleDateString());setStep('sent');
+                } catch (_) {
+                    setError('Your request could not be confirmed. Please try again.');setStep('confirm');
+                }
+            };
+            if(step==='closed')return <button type="button" className="text-sm underline px-3 py-2" onClick={()=>setStep('confirm')}>Delete my account</button>;
+            return <section className="rk-surface p-4 my-3 text-sm" dir="ltr" aria-label="Account deletion">
+                <h2 className="font-bold">Delete my account</h2>
+                {step==='sent'?<p role="status">Your request was received on {received}. Support will review it and arrange deletion of your account and associated personal data. <a className="underline" href="privacy.html#account-deletion">Deletion details</a></p>:<>
+                    <p className="my-2">Request permanent deletion of your RUMMIKUBE account and associated personal data. Support processes requests manually. Completed deletion is permanent.</p>
+                    <a className="underline" href="privacy.html#account-deletion">What gets deleted</a>
+                    <div className="flex justify-center gap-4 mt-3"><button type="button" className="rk-btn px-3" disabled={step==='sending'} onClick={()=>setStep('closed')}>Cancel</button>
+                    <button type="button" className="rk-btn px-3" disabled={step==='sending'} onClick={send}>{step==='sending'?'Sending…':'Request deletion'}</button></div>
+                    {error&&<p role="alert">{error}</p>}
+                </>}
+            </section>;
+        }
+        function DeletionInbox() {
+            const [rows,setRows]=useState(null),[error,setError]=useState(false),[loading,setLoading]=useState(false);
+            const load=async()=>{
+                setLoading(true);setError(false);
+                try { const res=await window.fb.httpsCallable(window.fb.functions,'listAccountDeletionRequests')({});setRows(res.data); }
+                catch (_) {setError(true);} finally {setLoading(false);}
+            };
+            return <section className="rk-surface p-3">
+                <button type="button" className="rk-btn" disabled={loading} onClick={load}>{loading?'Loading…':'Account deletion requests'}</button>
+                {error&&<p role="alert">Could not load requests. Try again.</p>}
+                {rows&&<div aria-live="polite">{rows.length?<ul>{rows.map(row=><li key={row.uid}><time>{new Date(row.receivedAt).toLocaleDateString()}</time> · <code>{row.uid}</code></li>)}</ul>:<p>No pending requests.</p>}</div>}
+            </section>;
+        }
         function RackHome({user,tables,avatar,version,level,onGame,onResume,children}){
             const mine=tables.find(t=>Object.prototype.hasOwnProperty.call(t.players || {},user.uid));
             const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
@@ -3887,7 +3925,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="rk-wallet rk-surface"><RackCoins/><div>Wallet<strong>{rackAmount(user.balance)}</strong><small>Play Money</small></div></div>
                 <button className="rk-btn rk-cyan rk-wide" onClick={()=>mine?onResume(mine):onGame('rami')}><span aria-hidden="true">▶</span>{mine?'Return to my table':'Browse tables'}</button>
                 <dl className="rk-facts">{[['tables','Club Tables',tables.length],['seats','Seats Taken',seats],['player-id','Player ID',user.playerId || '—']].map(([symbol,label,value])=><div key={label} className="rk-surface"><dt><img className="rk-fact-icon" src={'assets/design/screens/'+symbol+'.webp'} alt=""/>{label}</dt><dd>{value}</dd></div>)}</dl>
-                <div className="rk-switch" aria-label="Choose a game"><button onClick={()=>onGame('rami')}>Rummy</button><button onClick={()=>onGame('rummikub')}>Rummikub</button></div>{children}
+                <div className="rk-switch" aria-label="Choose a game"><button onClick={()=>onGame('rami')}>Rummy</button><button onClick={()=>onGame('rummikub')}>Rummikub</button></div>{children}<AccountDeletionRequest/>
             </section>;
         }
         function rackAmount(value){return (Number(value)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -3909,6 +3947,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <section className="rk-ui rk-management" dir="ltr" id="rk-management"><RackBrand inline/><h1>Club Management</h1>
                 <nav className="rk-switch"><a href="#rk-management">Overview</a><a href="#bo-players" onClick={onPlayers}>Players</a><a href={settlements}>Settlements</a></nav>
                 <a className="rk-surface rk-settlement" href={settlements}><RackCoins/><span><strong>Settlement Center</strong><small>Weekly summary, tickets and reports.</small></span><b aria-hidden="true">›</b></a>
+                {god && <DeletionInbox/>}
                 {god && <section className="rk-surface rk-admin-panel"><h2>🤖 Bot Controls</h2><div className="rk-admin-pair"><button className="rk-btn" onClick={onCreate}>＋ 20 Bots</button><span className="rk-surface">{count ?? '…'} in System</span></div>
                     <button className="rk-btn" onClick={onRename}>✎　Rename Bots</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'Disable Bots':'Enable Bots'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>}
                 {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>;
@@ -4362,7 +4401,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     : <>ממתין לאישור בעל הקלאב{clubName ? <span className="text-emerald-400"> "{clubName}"</span> : ''}...</>}
                 </div>
                 {onBack && !NO_CLUBS && <button onClick={onBack} className="bg-slate-800 hover:bg-slate-700 border border-white/10 text-white text-sm font-bold px-6 py-2.5 rounded-xl">🏛️ חזרה לרשימת הקלאבים</button>}
-                <button onClick={()=>window.fb.signOut(window.fb.auth)} className="text-sm text-slate-500 underline font-normal">התנתק</button>
+                <AccountDeletionRequest/><button onClick={()=>window.fb.signOut(window.fb.auth)} className="text-sm text-slate-500 underline font-normal">התנתק</button>
             </div>;
         }
 
