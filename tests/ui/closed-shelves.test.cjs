@@ -5,6 +5,7 @@ global.window=w;global.document=w.document;Object.defineProperty(global,'navigat
 global.IS_REACT_ACT_ENVIRONMENT=true;
 const React=require('react'),{createRoot}=require('react-dom/client');
 w.React=React;w.MeldLayout=require('../../assets/js/meld-layout.js');w.validateGroup=require('../../functions/ramiBrain.js').validateGroup;
+w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 const html=fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');
 const component=html.slice(html.indexOf('        function RamiShelfRack('),html.indexOf('        function GameSoundControls('));
 w.eval(babel.transformSync('const {useState,useEffect,useRef}=React;const RamiTile=({tile})=><span>{tile.val}</span>;'+component+';window.Shelf=RamiShelfRack;', {plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
