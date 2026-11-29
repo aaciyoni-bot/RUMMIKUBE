@@ -97,6 +97,39 @@
     }
     return result;
   }
+  // Insert at the chosen edge of a tile, opening the nearest space on this shelf.
+  function insertOnShelf(slots, from, target, columns, after = false) {
+    if (!Array.isArray(slots) || ![from, target, columns].every(Number.isSafeInteger) ||
+        columns < 1 || from < 0 || from >= slots.length || target < 0 || target >= slots.length ||
+        slots[from] == null || from === target) return slots;
+    const result = slots.slice();
+    const moving = result[from];
+    result[from] = null;
+    if (result[target] == null) {
+      result[target] = moving;
+      return result;
+    }
+    const first = target - target % columns;
+    const end = Math.min(first + columns, result.length);
+    const boundary = target + (after ? 1 : 0);
+    let left = boundary - 1, right = boundary;
+    while (left >= first && result[left] != null) left--;
+    while (right < end && result[right] != null) right++;
+    if (left < first && right === end) {
+      // A full destination shelf can use the newly vacated source cell for an end tile.
+      if (boundary - first > end - boundary) left = first;
+      else right = end - 1;
+      result[from] = result[left >= first ? left : right];
+    }
+    if (left >= first && (right >= end || boundary - 1 - left < right - boundary)) {
+      result.copyWithin(left, left + 1, boundary);
+      result[boundary - 1] = moving;
+    } else {
+      result.copyWithin(boundary + 1, boundary, right);
+      result[boundary] = moving;
+    }
+    return result;
+  }
   // Each block is an ordered list of IDs. Prefer its requested gap; omit
   // optional gaps from the end first when keeping them would add a shelf.
   function packShelves(blocks, columns, capacity) {
@@ -185,5 +218,5 @@
     }
     return {boxes, height:Math.max(height, bottom)};
   }
-  return {recognize,separate,moveOnShelves,packShelves,reflowShelves,sharedBoard};
+  return {recognize,separate,moveOnShelves,insertOnShelf,packShelves,reflowShelves,sharedBoard};
 });

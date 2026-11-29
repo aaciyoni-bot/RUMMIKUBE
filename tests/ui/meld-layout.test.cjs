@@ -96,3 +96,23 @@ for (const columns of [7,13]) {
    }
  }
 }
+
+{
+  const insert=layout.insertOnShelf;
+  // All possible source and target positions on two small, variably occupied shelves.
+  for (let mask=1;mask<256;mask++) {
+    const hand=Object.freeze(Array.from({length:8},(_,i)=>mask & (1<<i) ? i+1 : null));
+    for(let from=0;from<8;from++) for(let to=0;to<8;to++) for(const after of [false,true]) {
+      if(hand[from]==null) continue;
+      const result=insert(hand,from,to,4,after);
+      assert.deepEqual([...result].sort(),[...hand].sort(),'one copy of every tile');
+      assert.equal(Math.floor(result.indexOf(hand[from])/4),Math.floor(to/4));
+      const base=to-to%4, before=hand.slice(base,base+4).filter(id=>id!=null && id!==hand[from]);
+      const retained=result.slice(base,base+4).filter(id=>id!=null && id!==hand[from]);
+      assert.deepEqual(retained,before.filter(id=>retained.includes(id)),'every remaining neighbor keeps its order');
+      if(from!==to && hand[to]!=null && retained.includes(hand[to])) {
+        assert.equal(result.indexOf(hand[from])-result.indexOf(hand[to]),after?1:-1);
+      }
+    }
+  }
+}
