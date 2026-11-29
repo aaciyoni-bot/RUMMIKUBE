@@ -37,6 +37,13 @@ if(platform==='ios'){
   for(const name of await readdir(dir))if(name.endsWith('.png'))await splash(join(dir,name));
 }else{
   const app='android/app', res=app+'/src/main/res';
+  // The launcher resumes Google Play's immediate-update flow if Android restarted the activity.
+  const gradle=app+'/build.gradle';
+  const buildConfig=await readFile(gradle,'utf8');
+  if (!buildConfig.includes('com.google.android.play:app-update:')) {
+    await writeFile(gradle,buildConfig.replace('dependencies {','dependencies {\n    implementation "com.google.android.play:app-update:2.1.0"'));
+  }
+  await cp('MainActivity.java',app+'/src/main/java/com/orizis/rummikube/MainActivity.java');
   await replace(app+'/build.gradle',/versionCode \d+/,'versionCode '+buildNumber);
   await replace(app+'/build.gradle',/versionName "[\d.]+"/,'versionName "'+pkg.version+'"');
   await replace(res+'/values/ic_launcher_background.xml',/#[0-9a-fA-F]{6}/,color);

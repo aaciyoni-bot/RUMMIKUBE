@@ -21,6 +21,7 @@ w.fb = {
     onSnapshot:(key, next)=>{subscriptions.add(key);next(empty);return ()=>subscriptions.delete(key);}
 };
 const dir = path.join(__dirname,'../..');
+w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
 const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={LobbyView, BackofficeView, OrientationNudge, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
 w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
@@ -64,11 +65,19 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(w.document.querySelector('[role=dialog]'),null,'A narrow desktop browser uses its normal game layout');
     await render(null);
     Object.defineProperty(w.navigator,'maxTouchPoints',{value:5,configurable:true});
-    await render(h(w.screens.OrientationNudge,{view:'rami-table'}));assert.ok(w.document.querySelector('[role=dialog]'));
-    await click(btn('Continue in portrait'));assert.equal(w.document.querySelector('[role=dialog]'),null);
-    await render(h(w.screens.OrientationNudge,{view:'rummy-table'}));
-    await React.act(async()=>{w.innerWidth=820;w.innerHeight=390;w.dispatchEvent(new w.Event('resize'));});
+    const sideways=()=>w.document.documentElement.hasAttribute('data-rk-sideways');
+    await render(h(w.screens.OrientationNudge,{view:'rami-table'}));
+    assert.equal(sideways(),true);assert.equal(w.RKTable.width(),820);
     assert.equal(w.document.querySelector('[role=dialog]'),null);
+    await React.act(async()=>w.dispatchEvent(new w.Event('rk-choose-orientation')));
+    await click(btn('Continue in portrait'));assert.equal(sideways(),false);
+    await React.act(async()=>w.dispatchEvent(new w.Event('rk-choose-orientation')));
+    await click(btn('Play in landscape'));assert.equal(sideways(),true);
+    await React.act(async()=>{w.innerWidth=820;w.innerHeight=390;w.dispatchEvent(new w.Event('resize'));});
+    assert.equal(sideways(),false);assert.equal(w.RKTable.width(),820);
+    await React.act(async()=>{w.innerWidth=390;w.innerHeight=820;w.dispatchEvent(new w.Event('resize'));});
+    assert.equal(sideways(),true);
+    await render(h(w.screens.OrientationNudge,{view:'lobby'}));assert.equal(sideways(),false);
     await React.act(async()=>root.unmount());w.close();
     console.log('PASS: lobby navigation, actual wallet and seats, management role boundaries and orientation');
 })().catch(error=>{console.error(error);w.close();process.exitCode=1;});

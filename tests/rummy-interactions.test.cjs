@@ -32,6 +32,8 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
   };
   const start=html.indexOf('            useEffect(() => {',html.indexOf('/* ---------- מנוע גרירה'));
   const end=html.indexOf('\n\n',html.indexOf('}, [dragData,',start));
+  ctx.document.documentElement={hasAttribute:()=>false};
+  vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../assets/js/table-orientation.js'),'utf8'),ctx);
   vm.runInNewContext(html.slice(start,end),ctx);
   return {ctx, listeners, frames, updates, errors, hits:()=>hits,
     emit:async(n,e={clientX:5,clientY:5})=>{await listeners.get(n)?.(e);},

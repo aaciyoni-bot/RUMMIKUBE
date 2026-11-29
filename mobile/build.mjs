@@ -13,6 +13,7 @@ await mkdir(vendor,{recursive:true});
 for(const name of ['assets','backoffice.css','privacy.html','version.txt','manifest.json','icon-192.png','icon-512.png','icon-maskable-192.png','icon-maskable-512.png']){
   await cp(join(root,name),join(out,name),{recursive:true});
 }
+await build({entryPoints:[join(mobile,'native.mjs')],bundle:true,minify:true,format:'iife',target:'es2020',outfile:join(vendor,'native.js')});
 const vendorFiles={
   'react.js':'react/umd/react.production.min.js',
   'react-dom.js':'react-dom/umd/react-dom.production.min.js',
@@ -50,7 +51,7 @@ for(const page of ['index','backoffice']){
     .replace(/^\s*else if\(!window\.Babel\).*$/m,'');
   // Store builds use the installed binary's resources and the first-party login.
   if(page==='index'){
-    html=html.replace("var busy = false;\n            function runUpdate()", "if (window.Capacitor?.isNativePlatform()) return;\n            var busy = false;\n            function runUpdate()");
+    html=html.replace('<head>','<head><script src="vendor/native.js"></script>');
   }
   const module=html.match(/<script type="module">([\s\S]*?)<\/script>/);
   const jsx=html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/);
