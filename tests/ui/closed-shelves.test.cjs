@@ -10,7 +10,8 @@ const html=fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');
 const component=html.slice(html.indexOf('        function RamiShelfRack('),html.indexOf('        function GameSoundControls('));
 w.eval(babel.transformSync('const {useState,useEffect,useRef}=React;const RamiTile=({tile})=><span>{tile.val}</span>;'+component+';window.Shelf=RamiShelfRack;', {plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
 const hand=[['a',7,'red'],['b',7,'blue'],['c',7,'black'],['x',11,'blue']].map(([id,val,color])=>({id,val,color}));
-const root=createRoot(w.document.getElementById('root')),discarded=[];
+const root=createRoot(w.document.getElementById('root')),discarded=[],cues=[];
+w.GameAudio={play:cue=>cues.push(cue)};
 const tile=id=>w.document.querySelector('[data-tid="'+id+'"]');
 const index=id=>Number(tile(id).closest('[data-slot]').dataset.slot);
 const event=(el,type,x,y)=>{const e=new w.Event(type,{bubbles:true});Object.assign(e,{clientX:x,clientY:y,pointerId:1,isPrimary:true,button:0});el.dispatchEvent(e);};
@@ -26,6 +27,7 @@ function Game(){const [slots,setSlots]=React.useState(['a','b','c',null,'x',null
  }
  assert.ok(tile('a').hasAttribute('data-meld'));assert.equal(tile('x').hasAttribute('data-meld'),false);
  await move('b',275,165,{hold:true});
+ assert.deepEqual(cues,['pick','placeGroup']);
  assert.deepEqual(['a','b','c'].map(index),[8,9,10],'grabbing the middle 7 keeps offsets and all three pieces on one shelf');
  for(const id of ['a','b','c'])assert.equal(tile(id).style.transform,'','no released tile retains a fractional translation');
  await move('x',698,199);assert.equal(index('x'),13,'off-centre pointer snaps to the last slot');
@@ -47,9 +49,12 @@ function Game(){const [slots,setSlots]=React.useState(['a','b','c',null,'x',null
    await React.act(()=>event(red,'pointerdown',(from%7+.5)*100,(Math.floor(from/7)+.5)*100));
    await React.act(()=>event(red,'pointermove',x,251));
    assert.equal(w.document.querySelector('[data-insert]').dataset.insert,edge);
+   const landing=Number(w.document.querySelector('[data-landing]').dataset.slot);
    await React.act(()=>event(red,'pointerup',x,251));
    const order=[...w.document.querySelectorAll('.closed-shelf-row')[2].querySelectorAll('[data-tid]')].map(t=>t.dataset.tid);
    assert.deepEqual(order,['blue10','red10','yellow10','joker']);
+   assert.equal(index('red10'),landing,'drop matches the actual preview slot');
+   assert.equal(cues.at(-1),'place');
    for(const id of order.slice(0,3))assert.ok(tile(id).hasAttribute('data-meld'));
    assert.equal(w.document.querySelectorAll('[data-insert]').length,0);
    assert.deepEqual(discarded,['c']);

@@ -7,3 +7,12 @@ test('audio starts only after a gesture and duplicate snapshots cannot stack a c
 test('mute stops scheduled sources, persists and hidden pages stay silent',()=>{const t=setup();t.events.pointerdown();t.w.GameAudio.play('win');const before=t.stats();t.w.GameAudio.setSettings({muted:true});assert.ok(t.stats().stops>before.stops);t.w.GameAudio.play('draw');assert.equal(t.stats().starts,before.starts);assert.equal(JSON.parse(t.saved.rummiAudio).muted,true);t.w.GameAudio.setSettings({muted:false,volume:10});assert.equal(t.w.GameAudio.settings().volume,1);t.w.document.hidden=true;t.w.GameAudio.play('tile');assert.equal(t.stats().starts,before.starts);});
 test('unsupported audio and blocked storage cannot break gameplay',()=>{const w={document:{addEventListener(){}},localStorage:{getItem(){throw Error('blocked');}},addEventListener(){}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/js/game-audio.js'),'utf8'),{window:w});assert.doesNotThrow(()=>{w.GameAudio.setSettings({volume:0});w.GameAudio.play('win');});});
 test('one preference also controls legacy Tone cues',()=>{const t=setup();t.w.Tone={Destination:{mute:false,volume:{value:0}}};t.w.GameAudio.setSettings({volume:.2,muted:true});assert.equal(t.w.Tone.Destination.mute,true);t.w.GameAudio.setSettings({muted:false});assert.equal(t.w.Tone.Destination.mute,false);assert.ok(Math.abs(t.w.Tone.Destination.volume.value-20*Math.log10(.2))<1e-9);});
+
+test('one gesture unlocks distinct selection, placement, opponent and result cues',()=>{
+  for(const [name,voices] of Object.entries({pick:2,place:2,placeGroup:4,opponentTurn:2,lastStone:2,roundEnd:3,jokerDraw:2})) {
+    const t=setup();
+    assert.equal(t.w.GameAudio.supports(name),true);
+    t.events.pointerdown();t.w.GameAudio.play(name);
+    assert.equal(t.stats().starts,voices,name);
+  }
+});
