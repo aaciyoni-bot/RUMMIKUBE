@@ -86,6 +86,8 @@ await React.act(async()=>publicSnapshot({...privateTable,turnStartedAt:privateTa
   players:{...privateTable.players,human:{...privateTable.players.human,handCount:hand.length+1}}}));
 assert.equal(tiles(),hand.length+1,'a private snapshot can also precede the next public turn');
 await React.act(async()=>publicSnapshot({...privateTable,phase:'showdown'}));
+assert.equal(w.__inLiveGame,true,'the result stays open while the player decides');
+await React.act(async()=>publicSnapshot({...privateTable,phase:'closed'}));
 assert.equal(w.__inLiveGame,false);
 console.log('PASS: actual Rami and Rummikub mount, working shared sorting, load retry, tile conservation and pointer cancellation');
 await React.act(async()=>root.unmount());w.close();})().catch(e=>{console.error(e);w.close();process.exitCode=1;});
