@@ -46,6 +46,29 @@ exports.getMyTableAccess = onCall(request => {
   return {god:isGodEmail(email), primary:email === GOD_EMAILS[0], owner:SITE_OWNER_EMAILS_SRV.includes(email)};
 });
 
+// Each player's deletion request is an idempotent, private support ticket.
+exports.requestAccountDeletion = onCall(async request => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in to request account deletion.");
+  if (request.data?.confirmed !== true || Object.keys(request.data).length !== 1)
+    throw new HttpsError("invalid-argument", "Confirm deletion of your own account.");
+  const ref = db.collection("accountDeletionRequests").doc(uid);
+  return db.runTransaction(async tx => {
+    const entry = await tx.get(ref);
+    if (entry.exists) return {receivedAt:entry.get("receivedAt")};
+    const receivedAt = Date.now();
+    tx.create(ref, {uid, receivedAt, status:"pending"});
+    return {receivedAt};
+  });
+});
+
+exports.listAccountDeletionRequests = onCall(async request => {
+  if (!request.auth?.uid || !isGodEmail(verifiedEmail(request.auth)))
+    throw new HttpsError("permission-denied", "Restricted to platform support.");
+  const rows = await db.collection("accountDeletionRequests").where("status", "==", "pending").limit(100).get();
+  return rows.docs.map(row => ({uid:row.id, receivedAt:row.get("receivedAt")}));
+});
+
 exports.getClubStandings = onCall(async request => {
   if (!request.auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const clubId = request.data?.clubId;
