@@ -9,7 +9,7 @@ const tile = id => ({id, val: 7, color: 'red'});
 function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rack', target = null, group = false, turn = 10} = {}) {
   const listeners = new Map(), frames = new Map();
   let frameId = 0, hits = 0;
-  const updates = [], errors = [];
+  const updates = [], errors = [], cues = [];
   const dragged = source === 'rack' ? rack[0] : board[0].tiles[0];
   const drag = {type: group ? 'group' : 'single', tile: dragged, tiles: board[0]?.tiles,
     source, tileIndex: 0, groupId: board[0]?.id, turnStartedAt: turn, startX: 0, startY: 0};
@@ -21,7 +21,7 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
     liveRef:{current:null}, FIRST_MELD_MIN:30,
     setRack: v=>{ctx.rack=v; updates.push('rack');}, setBoard:v=>{ctx.board=v; updates.push('board');},
     setDragData:v=>{ctx.dragData=v;}, setHoverTarget:v=>{ctx.hoverTarget=v;}, setInsertHint:()=>{},
-    setSettleGid:()=>{}, flashError:m=>errors.push(m), showToast:()=>{}, playSnd:()=>{}, navigator:{},
+    setSettleGid:()=>{}, flashError:m=>errors.push(m), showToast:()=>{}, playSnd:name=>cues.push(name), navigator:{},
     setTimeout:()=>1, clearTimeout:()=>{},
     requestAnimationFrame:f=>{frames.set(++frameId,f); return frameId;}, cancelAnimationFrame:id=>frames.delete(id),
     mapInsertAfterSelf:v=>v, boardInsertBeforeId:()=>null, autoSortRun:v=>v,
@@ -35,7 +35,7 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
   ctx.document.documentElement={hasAttribute:()=>false};
   vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../assets/js/table-orientation.js'),'utf8'),ctx);
   vm.runInNewContext(html.slice(start,end),ctx);
-  return {ctx, listeners, frames, updates, errors, hits:()=>hits,
+  return {ctx, listeners, frames, updates, errors, cues, hits:()=>hits,
     emit:async(n,e={clientX:5,clientY:5})=>{await listeners.get(n)?.(e);},
     frame:()=>{const pending=[...frames.values()];frames.clear();pending.forEach(f=>f());}};
 }
@@ -99,4 +99,29 @@ test('observer attaches once the loading screen is replaced by the board',()=>{
   // React reruns an effect only when its declared dependencies change.
   ctx.useEffect=(fn,d)=>{if(d.some((v,i)=>!Object.is(v,first[i])))fn();};vm.runInNewContext(code,ctx);
   assert.equal(observed,1);
+});
+
+test('open board inserts a stone or a held group at the visible edge',async()=>{
+  const tens = ['blue10','yellow10','joker'].map(tile);
+  for (const group of [false,true]) {
+    const g = gesture({rack:[tile('red10'),tile('black10')],board:[{id:'tens',tiles:tens}],target:'board-group-tens'});
+    if (group) Object.assign(g.ctx.dragDataRef.current,{type:'group_from_rack',startIndex:0,tiles:g.ctx.rack.slice()});
+    const stones = tens.map((_,i)=>({getBoundingClientRect:()=>({left:i*40,right:(i+1)*40})}));
+    const zone = {getAttribute:()=> 'board-group-tens',querySelectorAll:()=>stones};
+    g.ctx.document.elementFromPoint=()=>({closest:()=>zone});
+    await g.emit('pointerup',{clientX:41,clientY:20});
+    assert.deepEqual(Array.from(g.ctx.board[0].tiles,t=>t.id),group
+      ? ['blue10','red10','black10','yellow10','joker'] : ['blue10','red10','yellow10','joker']);
+    assert.deepEqual(g.cues,[group ? 'placeGroup':'place']);
+  }
+});
+test('repositioning a middle stone in the same meld preserves its identity and other stones',async()=>{
+  const pieces=['red','blue','orange','black'].map(tile);
+  const g=gesture({source:'board',board:[{id:'tens',tiles:pieces}],target:'board-group-tens'});
+  Object.assign(g.ctx.dragDataRef.current,{tile:pieces[1],tileIndex:1});
+  const zone={getAttribute:()=> 'board-group-tens',querySelectorAll:()=>pieces.map((_,i)=>({getBoundingClientRect:()=>({left:i*40,right:(i+1)*40})}))};
+  g.ctx.document.elementFromPoint=()=>({closest:()=>zone});
+  await g.emit('pointerup',{clientX:158,clientY:20});
+  assert.equal(g.ctx.board.length,1);
+  assert.deepEqual(Array.from(g.ctx.board[0].tiles,t=>t.id),['red','orange','black','blue']);
 });
