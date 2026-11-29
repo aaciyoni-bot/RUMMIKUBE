@@ -60,6 +60,37 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     w.screens.setAccess({uid:'old-identity',god:true});
     await render(h(w.screens.BackofficeView,{user:{...me,role:'manager'},clubSettings:{rakePct:6},showToast:noop}));
     assert.equal(body().includes('Bot Controls'),false);assert.equal(subscriptions.has('users:isBot'),false);
+    // Both management sections must keep the game route and the selected club.
+    await render(null);
+    const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25};
+    const manager={...me,role:'manager',balance:600};
+    const calls=[],toasts=[];
+    const originalSnapshot=w.fb.onSnapshot;
+    w.fb.onSnapshot=(key,next,...rest)=>key==='memberships:clubId'
+        ? (next({docs:[{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
+        : originalSnapshot(key,next,...rest);
+    const originalCallable=w.fb.httpsCallable;
+    w.fb.httpsCallable=(functions,name)=>name==='walletAdjust'?async args=>{calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
+    const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6},showToast:msg=>toasts.push(msg)});
+    await render(manage(manager));
+    const route=w.location.href;
+    await click(btn('Players'));
+    assert.equal(w.location.href,route);
+    assert.equal(btn('Players').getAttribute('aria-current'),'page');
+    assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
+    assert.equal(w.document.querySelector('#bo-overview'),null);
+    await click(btn('+ הטען צ׳יפים'));
+    await click(btn('1,000.00'));
+    assert.equal(btn('אשר טעינה 1,000.00').disabled,true);
+    assert.match(body(),/אין מספיק צ׳יפים/);
+    await click(btn('100.00'));await click(btn('אשר טעינה 100.00'));
+    assert.deepEqual(calls,[{clubId:'main',targetUid:'p1',dir:'in',amount:100}]);
+    assert.match(toasts.at(-1),/100.00.*Rina/);
+    await click(btn('Overview'));assert.ok(w.document.querySelector('#bo-overview'));
+    assert.equal(w.location.href,route);
+    await render(manage({...manager,role:'agent'}));await click(btn('Players'));
+    assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
+    assert.equal(btn('+ הטען צ׳יפים'),undefined);
     w.innerWidth=390;w.innerHeight=820;
     await render(h(w.screens.OrientationNudge,{view:'rummy-table'}));
     assert.equal(w.document.querySelector('[role=dialog]'),null,'A narrow desktop browser uses its normal game layout');
