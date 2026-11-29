@@ -15,7 +15,7 @@ public class MainActivity extends BridgeActivity {
         registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {});
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         AppUpdateManager manager = AppUpdateManagerFactory.create(this);
         manager.getAppUpdateInfo().addOnSuccessListener(info -> {
