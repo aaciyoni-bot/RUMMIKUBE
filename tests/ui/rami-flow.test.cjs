@@ -28,6 +28,16 @@ assert.match(w.document.body.textContent,/שחקן שני/);
 await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>table});});
 assert.equal(w.document.querySelectorAll('[data-tid]').length,14);
 assert.match(w.document.body.textContent,/משוך אבן/);
+// The live waiting snapshot can fill while someone is viewing a stale lobby row.
+await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>({...table,phase:'waiting',maxPlayers:2,players:{x:{},y:{}}})});});
+assert.match(w.document.body.textContent,/השולחן אינו זמין/);
+assert.doesNotMatch(w.document.body.textContent,/התיישב בשולחן/);
+await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>({...table,phase:'showdown',winner:'human',lastResults:{winnerName:'שחקן בדיקה',winnerProfit:40,endedAt:Date.now()}})});});
+assert.match(w.document.body.textContent,/שחקן בדיקה ניצח במשחק/);
+assert.match(w.document.body.textContent,/סיום וחזרה ללובי/);
+await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>({...table,phase:'closed',winner:'human',lastResults:{winnerName:'שחקן בדיקה',winnerProfit:40}})});});
+assert.match(w.document.body.textContent,/הצ׳יפים שנותרו חזרו לארנק/);
+await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>table});});
 const exposed={id:'exposed',val:6,color:'#ef4444'};
 await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>({...table,discard:[exposed],turnPhase:'discard'})});});
 assert.equal(w.document.querySelector('[aria-label="משוך מהזריקה האחרונה"]').disabled,true);
