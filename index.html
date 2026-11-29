@@ -1005,14 +1005,14 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=2">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=1">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=4">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=5">
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p>Connecting to the game…</p></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v195';
+        window.__APP_VER = 'v196';
         // ── עדכון-אוטומטי מלא: בלי כפתור, בלי באנר בפרונט. ──
         // בכל כניסה בודקים את הגרסה החיה (fetch עם no-store שעוקף SW תקוע);
         // אם יש חדשה — מריצים עדכון אוטומטי עם פס-התקדמות מתמלא ("מעדכן גרסה…"),
@@ -1719,7 +1719,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <!-- RUMMY-SOLVER-END -->
 
     <script src="assets/js/game-audio.js?v=2"></script>
-    <script src="assets/js/meld-layout.js?v=4"></script>
+    <script src="assets/js/meld-layout.js?v=5"></script>
     <script src="assets/js/club-ui.js?v=1"></script>
     <script src="assets/js/rami-worker.js?v=1"></script>
 <script type="text/babel">
@@ -9028,7 +9028,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (gesture.current !== g || g.moved) return;
                     g.held = true;
                     if (group) { g.from = group.start; g.count = group.end - group.start; }
-                    setTarget(g.from);
+                    setTarget({slot:g.from});
                 },300);
             };
             const dropAt = (e,g) => {
@@ -9036,8 +9036,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 for (let i=0; i<rows.length; i++) {
                     const rect = rows[i].getBoundingClientRect();
                     if (rect.width<=0 || e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) continue;
-                    const fingerColumn = Math.min(columns-1, Math.floor((e.clientX-rect.left)/rect.width*columns));
-                    return i*columns + Math.max(0, Math.min(columns-g.count, fingerColumn-(g.index-g.from)));
+                    const position = (e.clientX-rect.left) / rect.width * columns;
+                    const fingerColumn = Math.min(columns-1, Math.floor(position));
+                    const slot = i*columns + Math.max(0, Math.min(columns-g.count, fingerColumn-(g.index-g.from)));
+                    if (g.count === 1 && slots[slot] != null && slot !== g.from) {
+                        return {slot, edge:position - fingerColumn > .5 ? 'right' : 'left'};
+                    }
+                    return {slot};
                 }
                 return null;
             };
@@ -9063,7 +9068,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const to=moved ? dropAt(e,g) : null;
                 clear();
                 if (to!==null) {
-                    const after=window.MeldLayout.moveOnShelves(slots,g.from,g.count,to,columns);
+                    const after = g.count === 1
+                        ? window.MeldLayout.insertOnShelf(slots,g.from,to.slot,columns,to.edge === 'right')
+                        : window.MeldLayout.moveOnShelves(slots,g.from,g.count,to.slot,columns);
                     if (after!==slots) onArrange(after);
                 } else if (!moved && !g.held && canDiscard) onDiscard(slots[g.index]);
             };
@@ -9073,14 +9080,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     {Array.from({length:columns},(_,column)=>{
                         const index=row*columns+column, id=slots[index], tile=tiles[id];
                         return <div key={column} className="closed-slot" data-slot={index}
-                            data-target={target!==null && index>=target && index<target+(gesture.current?.count || 1) || undefined}>
+                            data-insert={target?.slot === index ? target.edge : undefined}
+                            data-target={target && !target.edge && index>=target.slot && index<target.slot+(gesture.current?.count || 1) || undefined}>
                             {tile && <button type="button" data-tid={id} data-meld={layout.valid[index] || undefined}
                                 data-meld-start={layout.boundaries[index] || undefined} data-drawn={id===flashId || undefined}
                                 aria-label={tile.val + (layout.valid[index] ? ', בסדרה' : '')}
                                 onPointerDown={e=>start(e,index)} onPointerMove={move} onPointerUp={finish}
                                 onPointerCancel={clear} onLostPointerCapture={e=>{if(gesture.current?.pointer===e.pointerId)clear();}}
                                 onClick={e=>{if(e.detail===0 && canDiscard)onDiscard(id);}}
-                                onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=window.MeldLayout.moveOnShelves(slots,index,1,index+arrows[e.key],columns);if(next!==slots){onArrange(next);requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
+                                onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=window.MeldLayout.insertOnShelf(slots,index,index+arrows[e.key],columns,e.key==="ArrowRight");if(next!==slots){onArrange(next);requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
                                 <RamiTile tile={tile} fill />
                             </button>}
                         </div>;
