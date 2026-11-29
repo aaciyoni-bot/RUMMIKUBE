@@ -4,6 +4,7 @@ const html=fs.readFileSync(require('node:path').join(__dirname,'../../index.html
 const dom=new JSDOM('<html><body><div id="root"></div></body></html>',{url:'http://localhost/',runScripts:'outside-only',pretendToBeVisual:true});
 const w=dom.window;global.window=w;global.document=w.document;Object.defineProperty(global,'navigator',{value:w.navigator,configurable:true});global.IS_REACT_ACT_ENVIRONMENT=true;
 w.React=React;w.ReactDOM={...require('react-dom'),...require('react-dom/client')};w.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
+w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 w.screen.orientation={lock:async()=>{},unlock(){}};w.HTMLElement.prototype.scrollIntoView=function(){};
 let writes=0;const subs=[];w.fb={db:{},doc:(_, ...parts)=>parts.join('/'),collection:(_, ...parts)=>parts.join('/'),where:()=>({}),query:x=>x,
  onSnapshot:(path,ok,err)=>{const sub={path,ok,err};subs.push(sub);if(path==='memberships')queueMicrotask(()=>ok({docs:[]}));return()=>subs.splice(subs.indexOf(sub),1);},

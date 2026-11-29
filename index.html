@@ -6,8 +6,8 @@
     <title>Rummikube Clubs</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#05070f">
-    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/design/icons/app-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/design/icons/apple-180.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1004,72 +1004,50 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=2">
-<link rel="stylesheet" href="assets/css/approved-game-design.css?v=1">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=5">
+<link rel="stylesheet" href="assets/css/approved-game-design.css?v=198">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=198">
+<script src="assets/js/table-orientation.js?v=198"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p>Connecting to the game…</p></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v197';
-        // ── עדכון-אוטומטי מלא: בלי כפתור, בלי באנר בפרונט. ──
-        // בכל כניסה בודקים את הגרסה החיה (fetch עם no-store שעוקף SW תקוע);
-        // אם יש חדשה — מריצים עדכון אוטומטי עם פס-התקדמות מתמלא ("מעדכן גרסה…"),
-        // מנקים מטמון + SW וטוענים מחדש. כך אף אחד לא נתקע על גרסה ישנה.
+        window.__APP_VER = 'v198';
         (function () {
-            var busy = false;
-            function runUpdate() {
-                if (busy || !document.body) return; busy = true;
-                // מונע לולאת-רענון אם השרת עדיין לא הפיץ: מנסים כל גרסת-יעד פעם אחת לכניסה
-                var ov = document.createElement('div');
-                ov.id = 'rk-update-ov'; ov.setAttribute('dir', 'rtl');
-                ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:radial-gradient(120% 120% at 50% 0%,#12233f 0%,#0b1626 60%,#05070d 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:sans-serif;color:#fff;padding:24px;text-align:center;';
-                ov.innerHTML = '<div style="font-size:42px">🎴</div>'
-                    + '<div style="font-weight:900;font-size:19px">מעדכנים לגרסה חדשה…</div>'
-                    + '<div style="color:#93c5fd;font-size:13px;font-weight:700">רגע אחד, טוענים את הגרסה החדשה</div>'
-                    + '<div style="width:74%;max-width:320px;height:12px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.4)"><div id="rk-bar" style="height:100%;width:6%;background:linear-gradient(90deg,#10b981,#34d399);border-radius:99px;transition:width .28s ease"></div></div>';
-                document.body.appendChild(ov);
-                var pct = 6;
-                var iv = setInterval(function () { pct = Math.min(92, pct + 11); var bar = document.getElementById('rk-bar'); if (bar) bar.style.width = pct + '%'; }, 170);
-                (async function () {
-                    try { if (navigator.serviceWorker) { var rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(function (r) { return r.unregister().catch(function () {}); })); } } catch (e) {}
-                    try { if (window.caches) { var ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } } catch (e) {}
-                    clearInterval(iv); var bar = document.getElementById('rk-bar'); if (bar) bar.style.width = '100%';
-                    setTimeout(function () { try { window.location.reload(); } catch (e) { window.location.href = window.location.pathname + '?_r=' + Date.now(); } }, 420);
-                })();
-            }
-            var checkingVersion = false;
-            async function pollVer() {
-                if (busy || checkingVersion || document.hidden || window.__inLiveGame) return;
-                checkingVersion = true;
+            if (window.RKNative) return;
+            let checking = false, navigating = false, retryAfter = 0;
+            async function check() {
+                if (checking || navigating || document.hidden || window.__inLiveGame || Date.now() < retryAfter) return;
+                checking = true;
                 try {
-                    var res = await fetch('./version.txt', { cache: 'no-store' });
-                    if (!res || !res.ok) return;
-                    var version = (await res.text()).trim();
-                    if (!/^v\d+$/.test(version) || version === window.__APP_VER) return;
-                    // אף פעם לא מעדכנים באמצע משחק חי — מחכים שהיד/המשחק יסתיים.
-                    // (הבדיקה חוזרת כל 2 דק' וכשחוזרים לאפליקציה, אז ברגע שהמשחק נגמר זה יעדכן.)
+                    const response = await fetch('./version.txt', {cache:'no-store'});
+                    if (!response.ok) return;
+                    const next = (await response.text()).trim();
+                    if (!/^v\d+$/.test(next) || Number(next.slice(1)) <= Number(window.__APP_VER.slice(1))) return;
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.get('_rk') === next) {
+                        // A CDN edge may briefly have the new marker and the old HTML.
+                        // Retry after propagation, including after a fresh page load.
+                        let last = performance.timeOrigin;
+                        try { last = Math.max(last,Number(sessionStorage.getItem('rk-last-update'))||0); } catch {}
+                        if (Date.now()-last < 30000) return;
+                    }
                     if (document.hidden || window.__inLiveGame) return;
-                    // הגנה מלולאה: לא מנסים שוב את אותה גרסת-יעד בטעינה שכבר ניסתה אותה
-                    var tried; try { tried = sessionStorage.getItem('rk-upd-try'); } catch (e) {}
-                    if (tried === version) return;
-                    try { sessionStorage.setItem('rk-upd-try', version); } catch (e) {}
-                    runUpdate();
-                } catch (e) {} finally { checkingVersion = false; }
+                    url.searchParams.set('_rk',next);
+                    try {sessionStorage.setItem('rk-last-update',String(Date.now()));} catch {}
+                    navigating = true;
+                    window.location.replace(url.href);
+                } catch {retryAfter = Date.now()+3000;} finally {checking=false;}
             }
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function () {
-                    navigator.serviceWorker.register('./sw.js').then(function (reg) {
-                        var poke = function () { try { reg.update(); } catch (e) {} };
-                        poke(); setInterval(poke, 60000);
-                    }).catch(function () {});
-                });
-            }
-            // בודקים כבר בעלייה (מהר), ואז מדי כמה דקות וכשחוזרים לאפליקציה
-            setTimeout(pollVer, 2500);
-            setInterval(pollVer, 120000);
-            document.addEventListener('visibilitychange', function () { if (!document.hidden) pollVer(); });
+            window.__rkCheckUpdate = check;
+            window.__rkFirstCheck = check();
+            setInterval(check,60000);
+            window.addEventListener('pageshow',check);
+            document.addEventListener('visibilitychange',()=>{if (!document.hidden) check();});
+            if ('serviceWorker' in navigator) window.addEventListener('load',()=>{
+                navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{});
+            });
         })();
         // קישור הזמנה של סוכן: שומרים את ההפניה עד אחרי ההתחברות
         try {
@@ -3952,27 +3930,26 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <button className="rk-btn" onClick={onRename}>✎　Rename Bots</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'Disable Bots':'Enable Bots'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>}
                 {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>;
         }
-        function RackRotate({onContinue}){
+        function RackRotate({onContinue,onLandscape}){
             return <section className="rk-ui rk-rotate" dir="ltr" role="dialog" aria-modal="true" aria-label="Rotate to Landscape"><div><RackBrand/><h1>Rotate to Landscape</h1><p>For the best playing experience, please rotate your device.</p>
                 <picture><source media="(orientation: landscape)" srcSet="assets/design/screens/rotate-wide.webp"/><img width="736" height="581" src="assets/design/screens/rotate-portrait.webp" alt="Turn your phone sideways to see the full table and both shelves."/></picture>
-                <button type="button" autoFocus className="rk-btn" onClick={onContinue}>Continue in portrait</button></div></section>;
+                <button type="button" autoFocus className="rk-btn rk-cyan" onClick={onLandscape}>Play in landscape</button>
+                <button type="button" className="rk-btn" onClick={onContinue}>Continue in portrait</button></div></section>;
         }
 
         function OrientationNudge({view}) {
             const active = view === 'rami-table' || view === 'rummy-table';
             const [show,setShow]=useState(false);
-            useEffect(()=>{
-                if(!active){setShow(false);return;}
-                try{window.screen.orientation?.unlock?.();}catch(e){}
-                const portrait=()=>window.innerWidth<window.innerHeight && window.innerWidth<850 &&
-                    (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
-                setShow(portrait());
-                const rotated=()=>{if(!portrait())setShow(false);};
-                window.addEventListener('resize',rotated);
-                window.addEventListener('orientationchange',rotated);
-                return ()=>{window.removeEventListener('resize',rotated);window.removeEventListener('orientationchange',rotated);};
+            React.useLayoutEffect(()=>{
+                setShow(false);
+                if (!active) return;
+                const leave = window.RKTable.enter();
+                const open = () => setShow(true);
+                window.addEventListener('rk-choose-orientation', open);
+                return () => {window.removeEventListener('rk-choose-orientation',open); leave();};
             },[view]);
-            return active && show ? ReactDOM.createPortal(<RackRotate onContinue={()=>setShow(false)}/>,document.body):null;
+            const choose = wide => {window.RKTable.choose(wide,true);setShow(false);};
+            return active && show ? ReactDOM.createPortal(<RackRotate onLandscape={()=>choose(true)} onContinue={()=>choose(false)}/>,document.body):null;
         }
 
         function AuthView() {
@@ -7480,7 +7457,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const playingAtTable = !!me && tableState?.phase === 'playing';
             useEffect(() => {
                 window.__inLiveGame = playingAtTable;
-                return () => { window.__inLiveGame = false; };
+                return () => { window.__inLiveGame = false; setTimeout(()=>window.__rkCheckUpdate?.(),0); };
             }, [playingAtTable]);
 
             const publicRack = me?.cards || [];
@@ -7526,8 +7503,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             const boardScale = useMemo(() => {
                 if (!board || board.length === 0 || !feltSize.w || !feltSize.h) return 1.0;
-                const small = window.innerWidth < 640;
-                const short = !small && window.innerHeight <= 540;
+                const small = window.RKTable.width() < 640;
+                const short = !small && window.RKTable.height() <= 540;
                 const TW = small ? 45 : short ? 47 : 58;   // רוחב אבן + מרווח בגודל מלא
                 const TH = small ? 52 : short ? 54 : 67;
                 const PAD = 10, GX = 18, GY = 22, FP = 18; // ריפוד קבוצה, מרווחי זרימה
@@ -7559,7 +7536,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             useEffect(() => { if (board.length === 0) setFitShrink(0); }, [board.length === 0]);
             const finalScale = Math.max(0.55, Math.round((boardScale - fitShrink) * 100) / 100);
             const boardLayout = useMemo(() => {
-                const short = window.innerWidth < 640 || window.innerHeight <= 540;
+                const short = window.RKTable.width() < 640 || window.RKTable.height() <= 540;
                 const tileWidth = (short ? 46 : 58) * finalScale;
                 const tileHeight = (short ? 54 : 67) * finalScale;
                 return window.MeldLayout.sharedBoard(board, feltSize.w, feltSize.h, tileWidth, tileHeight);
@@ -7928,11 +7905,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (e && dragDataRef.current) {
                         const cx = e.clientX, cy = e.clientY;
                         // מזיזים את ה"רפאים" ישירות ב-DOM (בלי setState) — כך אין רינדור-מלא בכל תזוזה.
-                        dragPosRef.current = { x: cx, y: cy };
+                        const pos = window.RKTable.point(cx,cy);
+                        dragPosRef.current = pos;
                         const ghost = document.getElementById('drag-ghost');
                         const ghostGroup = document.getElementById('drag-ghost-group');
-                        if (ghost) ghost.style.transform = `translate3d(${cx}px, ${cy}px, 0) translate(-50%, -50%) scale(1.1) rotate(5deg)`;
-                        if (ghostGroup) ghostGroup.style.transform = `translate3d(${cx}px, ${cy}px, 0) translate(-50%, -50%) scale(1.1) rotate(3deg)`;
+                        if (ghost) ghost.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0) translate(-50%, -50%) scale(1.1) rotate(5deg)`;
+                        if (ghostGroup) ghostGroup.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0) translate(-50%, -50%) scale(1.1) rotate(3deg)`;
                         if (longPressTimer.current) {
                             const dist = Math.hypot(cx - dragDataRef.current.startX, cy - dragDataRef.current.startY);
                             if (dist > 15) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
@@ -7988,13 +7966,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const boardArea = document.getElementById('felt-board');
                     let placement = null;
                     if (boardArea && actualTarget !== 'rack' && !actualTarget?.startsWith('rack-slot-')) {
-                        const rect = boardArea.getBoundingClientRect();
-                        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+                        const rect = window.RKTable.rect(boardArea.getBoundingClientRect());
+                        const point = window.RKTable.point(e.clientX,e.clientY);
+                        if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) {
                             if (rect.width && rect.height) {
                                 const center = currentDrag.type === 'group' ? currentDrag.centerOffset : null;
                                 placement = {
-                                    x: (e.clientX - rect.left + (center?.x || 0)) / rect.width,
-                                    y: (e.clientY - rect.top + (boardArea.scrollTop || 0) + (center?.y || 0)) / rect.height
+                                    x: (point.x - rect.left + (center?.x || 0)) / rect.width,
+                                    y: (point.y - rect.top + (boardArea.scrollTop || 0) + (center?.y || 0)) / rect.height
                                 };
                             }
                             if (!actualTarget || (!actualTarget.startsWith('board-group-'))) actualTarget = 'board-new';
@@ -8214,12 +8193,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 let pctX = 50, pctY = 50;
                 const boardArea = document.getElementById('felt-board');
                 if (boardArea) {
-                    const rect = boardArea.getBoundingClientRect();
-                    pctX = Math.max(4, Math.min(96, ((e.clientX - rect.left) / rect.width) * 100));
-                    pctY = Math.max(6, Math.min(94, ((e.clientY - rect.top) / rect.height) * 100));
+                    const rect = window.RKTable.rect(boardArea.getBoundingClientRect());
+                        const point = window.RKTable.point(e.clientX,e.clientY);
+                    pctX = Math.max(4, Math.min(96, ((point.x - rect.left) / rect.width) * 100));
+                    pctY = Math.max(6, Math.min(94, ((point.y - rect.top) / rect.height) * 100));
                 }
 
-                dragPosRef.current = { x: e.clientX, y: e.clientY };
+                dragPosRef.current = window.RKTable.point(e.clientX,e.clientY);
                 hoverRef.current = null; // מתחילים גרירה נקייה
                 const gesture = { turnStartedAt: tableState?.turnStartedAt, type: 'single', tile, source, groupId, tileIndex, startX: e.clientX, startY: e.clientY, startX_pct: pctX, startY_pct: pctY };
                 dragDataRef.current = gesture;
@@ -8228,8 +8208,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (source === 'board') {
                     const grp = board.find(g => g.id === groupId);
                     if(grp) {
-                        const bounds = e.currentTarget.closest('[data-board-id]')?.getBoundingClientRect();
-                        const centerOffset = bounds ? {x:bounds.left + bounds.width/2 - e.clientX, y:bounds.top + bounds.height/2 - e.clientY} : null;
+                        const bounds = window.RKTable.rect(e.currentTarget.closest('[data-board-id]')?.getBoundingClientRect());
+                        const centerOffset = bounds ? {x:bounds.left + bounds.width/2 - dragPosRef.current.x, y:bounds.top + bounds.height/2 - dragPosRef.current.y} : null;
                         longPressTimer.current = setTimeout(() => {
                             if (navigator.vibrate) navigator.vibrate(50);
                             setDragData({ turnStartedAt: tableState?.turnStartedAt, type: 'group', tiles: grp.tiles, source, groupId, centerOffset, startX: e.clientX, startY: e.clientY, startX_pct: grp.x, startY_pct: grp.y });
@@ -8782,6 +8762,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         </>}
                         <button onClick={()=>ch.setChatOpen(!ch.chatOpen)} className="tile-control" aria-label="צ׳אט"><i className="fa-solid fa-comment-dots" /></button>
                         <details className="tile-more"><summary className="tile-control" aria-label="פעולות נוספות"><i className="fa-solid fa-ellipsis" /></summary><div className="tile-more-panel">
+                                <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                             <button onClick={handleArrangeBoard} className="tile-control">סדר את הלוח</button>
                             <button onClick={handleUndo} disabled={!isMyTurn} className="tile-control">בטל מהלך</button>
                             {isGod && <button onClick={()=>setGodOpen(!godOpen)} className="tile-control">GOD</button>}
@@ -9073,9 +9054,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const dropAt = (e,g) => {
                 const rows = rack.current.querySelectorAll('.closed-shelf-row');
                 for (let i=0; i<rows.length; i++) {
-                    const rect = rows[i].getBoundingClientRect();
-                    if (rect.width<=0 || e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) continue;
-                    const position = (e.clientX-rect.left) / rect.width * columns;
+                    const rect = window.RKTable.rect(rows[i].getBoundingClientRect());
+                    const {x,y} = window.RKTable.point(e.clientX,e.clientY);
+                    if (rect.width<=0 || x<rect.left || x>rect.right || y<rect.top || y>rect.bottom) continue;
+                    const position = (x-rect.left) / rect.width * columns;
                     const fingerColumn = Math.min(columns-1, Math.floor(position));
                     const slot = i*columns + Math.max(0, Math.min(columns-g.count, fingerColumn-(g.index-g.from)));
                     if (g.count === 1 && slots[slot] != null && slot !== g.from) {
@@ -9088,7 +9070,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const move = e => {
                 const g = gesture.current;
                 if (!g || e.pointerId !== g.pointer) return;
-                const dx=e.clientX-g.x, dy=e.clientY-g.y;
+                const startPoint=window.RKTable.point(g.x,g.y), point=window.RKTable.point(e.clientX,e.clientY);
+                const dx=point.x-startPoint.x, dy=point.y-startPoint.y;
                 if (!g.moved) {
                     if (Math.hypot(dx,dy)<5) return;
                     clearTimeout(g.timer); g.moved = true;
@@ -9304,11 +9287,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // ── שני אזורים כמו ברמיקוב: "לוח" עליון לבניית קומבינציות (מודגש בירוק),
             //    ו"מגש" תחתון אישי לסידור חופשי של האבנים בגרירה. גוררים אבן בין/בתוך האזורים.
             // הרמי משוחק לרוחב (כמו רמיקוב אמיתי): לרוחב — מעמד רחב ונמוך; לאורך — מעמד צר וגבוה.
-            const [wide, setWide] = useState(() => window.innerWidth >= window.innerHeight);
+            const [wide, setWide] = useState(() => window.RKTable.width() >= window.RKTable.height());
             useEffect(() => {
-                const resized = () => setWide(window.innerWidth >= window.innerHeight);
+                const resized = () => setWide(window.RKTable.width() >= window.RKTable.height());
                 window.addEventListener('resize',resized);
-                return () => window.removeEventListener('resize',resized);
+                window.addEventListener('rk-table-viewport',resized);
+                resized();
+                return () => {window.removeEventListener('resize',resized);window.removeEventListener('rk-table-viewport',resized);};
             }, []);
             const BOARD_COLS = wide ? 13 : 7, BOARD_N = BOARD_COLS;
             const RACK_N = wide ? 13 : 14;
@@ -9775,7 +9760,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // מסמן "משחק חי" כדי שהעדכון-האוטומטי לא ירענן באמצע יד (מעדכן רק בין משחקים/בלובי)
             useEffect(() => {
                 window.__inLiveGame = !!(isSeated && t && t.phase === 'playing');
-                return () => { window.__inLiveGame = false; };
+                return () => { window.__inLiveGame = false; setTimeout(()=>window.__rkCheckUpdate?.(),0); };
             }, [isSeated, t && t.phase]);
             // אינדיקציית-תור: באנר בולט + צליל כפול + רטט חזק ברגע שמגיע התור שלך.
             // (באייפון אין רטט בדפדפן — לכן ההתראה הויזואלית היא העיקר.)
@@ -10371,6 +10356,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <button onClick={() => doDraw(true)} disabled={!myTurn || t.turnPhase !== 'draw'} className="tile-control tile-control-primary">משוך אבן</button>
                                 <button onClick={doGoOut} disabled={!goOut} className="tile-control tile-control-primary">רד וגמור</button>
                                 <details className="tile-more"><summary className="tile-control" aria-label="פעולות נוספות"><i className="fa-solid fa-ellipsis" /></summary><div className="tile-more-panel">
+                                <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                                     {myTurn && myTbUses > 0 && myTb > 0 && <button onClick={activateTimeBank} className="tile-control">בנק זמן +{myTb}s</button>}
                                     {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
                                     {isGod && <button onClick={() => setGodOpen(o=>!o)} className="tile-control">GOD</button>}
@@ -18099,7 +18085,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }
         }
         const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<ErrorBoundary><App /></ErrorBoundary>);
+        Promise.race([window.__rkFirstCheck, new Promise(done=>setTimeout(done,1200))]).then(()=>root.render(<ErrorBoundary><App /></ErrorBoundary>));
     </script>
 </body>
 </html>
