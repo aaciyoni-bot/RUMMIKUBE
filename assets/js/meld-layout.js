@@ -62,5 +62,35 @@
     }
     return out.every((id,i) => id === slots[i]) ? slots : out;
   }
-  return {recognize,separate};
+  function translateGroup(points, ids, dx, dy, width, height) {
+    const selected = ids.map(id => points[id]);
+    const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
+    const x = clamp(dx, width/2-Math.min(...selected.map(p=>p.x)), 1-width/2-Math.max(...selected.map(p=>p.x)));
+    const y = clamp(dy, height/2-Math.min(...selected.map(p=>p.y)), 1-height/2-Math.max(...selected.map(p=>p.y)));
+    return Object.fromEntries(ids.map(id=>[id,{x:points[id].x+x,y:points[id].y+y}]));
+  }
+  function freeGroups(points, width, height, tiles, validate) {
+    const rows = [];
+    const ids = Object.keys(points).sort((a,b)=>points[a].y-points[b].y || points[a].x-points[b].x);
+    ids.forEach(id=>{
+      const row=rows.find(line=>Math.abs(points[line[0]].y-points[id].y)<=height*.36);
+      if(row)row.push(id);else rows.push([id]);
+    });
+    const melds=[];
+    for(const row of rows){
+      row.sort((a,b)=>points[a].x-points[b].x);
+      let sequence=[];
+      const flush=()=>{
+        for(const part of partition(sequence,tiles,validate))if(part.valid)melds.push(sequence.slice(part.start,part.end));
+        sequence=[];
+      };
+      for(const id of row){
+        if(sequence.length && points[id].x-points[sequence[sequence.length-1]].x>width*1.28)flush();
+        sequence.push(id);
+      }
+      flush();
+    }
+    return melds;
+  }
+  return {recognize,separate,translateGroup,freeGroups};
 });

@@ -2041,18 +2041,10 @@ async function botStepTx(tableId) {
     if (t.type !== "rami" || t.phase !== "playing") return;
     const cur = t.currentTurn; const p = (t.players || {})[cur];
     if (!p || !p.isBot) return;
-    // srvAuth: ידי-האנוש שמורות ב-priv. משחזרים אותן (כל הקריאות לפני כתיבות) כדי שהמוח
-    // יוכל "להציץ" וכדי ש-settle יראה את כל האבנים. ידי-בוט ממילא ציבוריות.
-    const hands = t.srvAuth ? await readHands(tx, tableId, t.players) : null;
-    const playersH = hands ? hydratePlayers(t.players, hands) : t.players;
     const deck = [...(t.deck || [])]; const discard = [...(t.discard || [])];
     if (!deck.length && discard.length > 1) { const top = discard.pop(); const rest = discard.splice(0, discard.length); for (let i = rest.length - 1; i > 0; i--) { const j = (i * 2654435761 + 12345) % (i + 1); const tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp; } deck.push(...rest); if (top) discard.push(top); }
-    let hand = [...((hands ? hands[cur] : p.cards) || [])].filter(Boolean);
-    // Bot brain v2 (ramiBrain.js — the same brain the client driver runs). Bots see
-    // the hands by default (botsPeek:false on the table switches them to public
-    // information only).
-    const peek = t.botsPeek !== false ? Object.fromEntries(Object.entries(playersH || {}).filter(([u]) => u !== cur).map(([u, q]) => [u, (q.cards || []).filter(Boolean)])) : null;
-    const ctx = {hand, discard, players: playersH, me: cur, budgetMs: 350, peek};
+    const hand = [...(p.cards || [])].filter(Boolean);
+    const ctx = {hand, discard, players: require("./ramiBrain").publicHistory(t.players), me: cur, budgetMs: 350};
     let drawn = null; let pickedTile = null; let passedTile = null;
     const top = discard[discard.length - 1];
     let take = "deck";
@@ -2066,7 +2058,8 @@ async function botStepTx(tableId) {
     }
     if (goTile) {
       final = hand.filter((x) => x.id !== goTile.id); discard.push(goTile);
-      // srvAuth: משחזרים את כל הידיים (playersH) כדי ש-settle יבדוק שימור-אבנים ויחשב נכון.
+      // Settlement, after a verified winning move, needs each final hand.
+      const playersH = t.srvAuth ? hydratePlayers(t.players, await readHands(tx, tableId, t.players)) : t.players;
       t.players = {...playersH, [cur]: {...p, cards: final}}; t.deck = deck; t.discard = discard;
       settleOut = await settleRamiTx(tx, tRef, t, cur); winnerUid = cur; return;
     }
