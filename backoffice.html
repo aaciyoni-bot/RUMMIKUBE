@@ -75,15 +75,13 @@
       name: "RUMMIKUBE",
       clubId: "main",
       brand: "#22d3ee",
-      godEmails: ["aaci.yoni@gmail.com","info.bagso@gmail.com"],
-      ownerEmails: ["liorabrgel1991@gmail.com"],
       firebase: {
         apiKey: "AIzaSyBldyf-FW8DI2DX90tM9XIDCEij5riiYOk",
         authDomain: "rummikube-5c138.firebaseapp.com",
         projectId: "rummikube-5c138"
       }
     }
-    // pokerten: { name:"POKERTEN", clubId:"main", brand:"#f59e0b", godEmails:[...], ownerEmails:[...], firebase:{...} }
+    // pokerten: { name:"POKERTEN", clubId:"main", brand:"#f59e0b", firebase:{...} }
   };
   // זיהוי הדייר: נתיב ראשון → ?club= → ברירת-מחדל (אם דייר יחיד). שורש ידוע → נחיתה.
   (function(){
@@ -103,10 +101,11 @@
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
     const { getAuth, setPersistence, indexedDBLocalPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signOut } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
     const { getFirestore, collection, doc, getDoc, getDocs, query, where } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const {getFunctions, httpsCallable} = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js");
     const app = initializeApp(T.firebase);
     const auth = getAuth(app);
     try { setPersistence(auth, indexedDBLocalPersistence).catch(()=>setPersistence(auth, browserLocalPersistence).catch(()=>{})); } catch(e){}
-    window.fb = { auth, db: getFirestore(app), googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, collection, doc, getDoc, getDocs, query, where };
+    window.fb = { auth, functions:getFunctions(app), httpsCallable, db: getFirestore(app), googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, collection, doc, getDoc, getDocs, query, where };
   }
   window.dispatchEvent(new Event('fb-ready'));
  } catch (e) {
@@ -193,7 +192,7 @@ function App(){
   };
   if(!ready||authUser===undefined) return <Center><Spinner/> <span style={{marginRight:8}}>טוען…</span></Center>;
   if(!authUser) return <Login onLogin={login} err={err}/>;
-  return <Board authUser={authUser} onLogout={()=>window.fb.signOut(window.fb.auth)} />;
+  return <Board key={authUser.uid} authUser={authUser} onLogout={()=>window.fb.signOut(window.fb.auth)} />;
 }
 
 function Login({onLogin,err}){
@@ -212,8 +211,13 @@ function Login({onLogin,err}){
 }
 
 function Board({authUser,onLogout}){
-  const email = (authUser.email||'').toLowerCase();
-  const isGod = (T.godEmails||[]).includes(email);
+  const [access,setAccess] = useState({});
+  useEffect(()=>{
+    let active=true;
+    if (authUser.emailVerified) window.fb.httpsCallable(window.fb.functions,'getMyTableAccess')({})
+      .then(result=>{if(active)setAccess(result.data || {});}).catch(()=>{});
+    return ()=>{active=false;};
+  },[authUser.uid]);
   const [mems,setMems]=useState(null),[logs,setLogs]=useState(null),[club,setClub]=useState(null);
   const [wk,setWk]=useState(0),[q,setQ]=useState(''),[sortBy,setSortBy]=useState('result'),[drill,setDrill]=useState(null),[loadErr,setLoadErr]=useState('');
   const [reload,setReload]=useState(0);
@@ -232,7 +236,7 @@ function Board({authUser,onLogout}){
 
   const ownerUid = club?.ownerUid || (mems||[]).find(m=>[ROLES.CLUB_OWNER,ROLES.SUPER_ADMIN].includes(m.role))?.uid || '';
   const myMem = (mems||[]).find(m=>m.uid===authUser.uid);
-  const role = (isGod || authUser.uid===ownerUid || (T.ownerEmails||[]).includes(email) || [ROLES.CLUB_OWNER,ROLES.SUPER_ADMIN,ROLES.MANAGER].includes(myMem?.role)) ? 'owner'
+  const role = (access.god || authUser.uid===ownerUid || access.owner || [ROLES.CLUB_OWNER,ROLES.SUPER_ADMIN,ROLES.MANAGER].includes(myMem?.role)) ? 'owner'
              : myMem?.role===ROLES.AGENT ? 'agent' : 'player';
   const from = cycleStartIL(wk), to = wk===0 ? Date.now() : cycleStartIL(wk-1);
 

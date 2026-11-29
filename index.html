@@ -1004,7 +1004,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=1">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=1">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=2">
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
 <!-- ═══ ORIZIS INTRO · Rummikube Clubs ═══ -->
@@ -1740,7 +1740,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <!-- RUMMY-SOLVER-END -->
 
     <script src="assets/js/game-audio.js?v=2"></script>
-    <script src="assets/js/meld-layout.js?v=2"></script>
+    <script src="assets/js/meld-layout.js?v=3"></script>
     <script src="assets/js/club-ui.js?v=1"></script>
     <script src="assets/js/rami-worker.js?v=1"></script>
 <script type="text/babel">
@@ -1824,12 +1824,9 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
             { id: 'shesh', label: 'שש-בש', live: !RUMMY_ONLY },
         ];
 
-        // GOD MODE - אך ורק המייל הזה (כניסה דרך גוגל)
-        const GOD_EMAILS = ['aaci.yoni@gmail.com', 'info.bagso@gmail.com']; // חייב להיות זהה לרשימה בשרת (functions/index.js) ובחוקים (firestore.rules)
-        const SUPER_ADMIN_EMAIL = 'aaci.yoni@gmail.com';
-        // בעל האתר / אדמין (בלי GOD MODE) — מנהל את הקבוצה, מאשר שחקנים, מוסיף בוטים
-        const SITE_OWNER_EMAILS = ['liorabrgel1991@gmail.com'];
-        const BOT_ADDER_EMAILS = ['liorabrgel1991@gmail.com'];
+        let currentTableAccess = {};
+        const hasTableAccess = (u,key) => !!u?.uid && u.uid === window.fb?.auth?.currentUser?.uid &&
+            u.uid === currentTableAccess.uid && currentTableAccess[key] === true;
         // מצב קבוצה-יחידה: בלי קלאבים בכלל. כניסה ישירה לקבוצה אחת קבועה.
         const NO_CLUBS = true;
         const FIXED_CLUB = { id: 'main', name: 'RUMMIKUBE', ownerUid: '' };
@@ -1901,9 +1898,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
         };
         const BOT_NAMES = BOT_NAMES_RM;
 
-        const isGodUser = (u) => u && GOD_EMAILS.includes((u.email || '').toLowerCase().trim());
-        const isBotAdder = (u) => u && BOT_ADDER_EMAILS.includes((u.email || '').toLowerCase().trim());
-        const isSiteOwner = (u) => u && SITE_OWNER_EMAILS.includes((u.email || '').toLowerCase().trim());
+        const isGodUser = u => hasTableAccess(u,"god");
+        const isSiteOwner = u => hasTableAccess(u,"owner");
         // מי רשאי לנהל משחק מסוים: אדמין/בעלים - הכל; מנהל - רק משחקים שסומנו לו
         const canManageGame = (u, gameId) => {
             if (!u) return false;
@@ -2485,39 +2481,10 @@ function closedWeekEntry(weeks, start) {
             return { players: np, deck: d, board: [], phase: 'playing', currentTurn: uids[0], turnStartedAt: Date.now(), winner: null, lastResults: null, turnSnapBoard: [], turnSnapRack: [...np[uids[0]].cards] };
         };
 
-        /* לאן נכנסת קבוצה שנעזבה בנקודה (x,y).
-           הלוח זורם, ולכן המיקום הוא סדר במערך — לא אחוזים.
-           מוחזר *מזהה* הקבוצה שלפניה נכנסים (או null = בסוף), ולא אינדקס:
-           הקבוצה הנגררת עצמה נעלמת מהמערך תוך כדי, ואינדקס היה מחליק. */
-        const boardInsertBeforeId = (clientX, clientY) => {
-            const els = Array.from(document.querySelectorAll('[data-board-id]'));
-            if (!els.length) return null;
-            let bestId = null, bestD = Infinity;
-            for (const el of els) {
-                const r = el.getBoundingClientRect();
-                if (!r.width) continue;
-                const id = el.getAttribute('data-board-id');
-                const nextId = el.getAttribute('data-board-next') || null;
-                const cy = r.top + r.height / 2;
-                // עונש אנכי כפול, כדי ששורה אחרת לא "תגנוב" את ההכנסה
-                const dl = Math.hypot(clientX - r.left,  (clientY - cy) * 2);
-                const dr = Math.hypot(clientX - r.right, (clientY - cy) * 2);
-                if (dl < bestD) { bestD = dl; bestId = id; }
-                if (dr < bestD) { bestD = dr; bestId = nextId; }
-            }
-            return bestId;
-        };
-        // משבצת חדשה בלוח. x/y נשמרים כברירת מחדל ניטרלית רק כדי
-        // שלקוח על בנדל ישן לא יקרוס על קבוצה בלי קואורדינטות.
         const newBoardGroup = (tiles) => ({ id: `grp_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, x: 50, y: 50, tiles });
-        const spliceBefore = (boardArr, beforeId, grp) => {
-            const at = beforeId ? boardArr.findIndex(g => g.id === beforeId) : -1;
-            boardArr.splice(at === -1 ? boardArr.length : at, 0, grp);
-        };
 
-        /* groupBox / groupsOverlap / resolveOverlaps הוסרו: הם שירתו את הלוח
-           הצף, שבו קבוצות התנגשו וננערו זו מזו. הלוח זורם עכשיו ולא ייתכנו
-           חפיפות, ולכן אין את מי לפתור. */
+
+
 
         // מיון אוטומטי בתוך קבוצה: רצף (צבע אחד, בלי כפילויות) מסתדר בסדר עולה,
         // והג'וקרים משתבצים בחורים של הרצף — לא נדבקים בסוף.
@@ -3297,7 +3264,17 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 // אם ההתחברות עברה דרך redirect (דפדפן מוטמע/פופאפ חסום) - סוגרים את המעגל בטעינה
                 try { window.fb.getRedirectResult(window.fb.auth).catch(() => {}); } catch (e) {}
                 const unsub = window.fb.onAuthStateChanged(window.fb.auth, async (user) => {
-                    if (user) await fetchOrInitUser(user);
+                    currentTableAccess = {};
+                    if (user) {
+                        if (user.emailVerified) {
+                            try {
+                                const result = await window.fb.httpsCallable(window.fb.functions,'getMyTableAccess')({});
+                                if (window.fb.auth.currentUser?.uid !== user.uid) return;
+                                currentTableAccess = {...result.data, uid:user.uid};
+                            } catch (_) { /* Ordinary play remains available during a connection failure. */ }
+                        }
+                        if (window.fb.auth.currentUser?.uid === user.uid) await fetchOrInitUser(user);
+                    }
                     else { setDbUser(null); setCurrentView('auth'); }
                 });
                 return () => unsub();
@@ -3335,8 +3312,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         setDbUser({ uid: user.uid, ...snap.data() });
                     } else {
                         const email = (user.email || '').toLowerCase();
-                        const isSuper = email === SUPER_ADMIN_EMAIL;
-                        const isGod = GOD_EMAILS.includes(email);
+                        const isSuper = hasTableAccess(user,"primary");
+                        const isGod = isGodUser(user);
                         const pid = genPlayerId();
                         const isGuest = !!user.isAnonymous || !email;
                         const guestName = (window.__guestName || '').trim();
@@ -3384,9 +3361,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     try {
                         const mainRef = window.fb.doc(window.fb.db, "clubs", "main");
                         const mainSnap = await window.fb.getDoc(mainRef);
-                        if (!mainSnap.exists() && !NO_CLUBS && (dbUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
+                        if (!mainSnap.exists() && !NO_CLUBS && hasTableAccess(dbUser,"primary")) {
                             await window.fb.setDoc(mainRef, { name: 'Rummikube Club', ownerUid: dbUser.uid, ownerName: dbUser.username, createdAt: Date.now() });
-                        } else if (mainSnap.exists() && mainSnap.data().name === 'הקלאב הראשי' && (dbUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
+                        } else if (mainSnap.exists() && mainSnap.data().name === 'הקלאב הראשי' && hasTableAccess(dbUser,"primary")) {
                             await window.fb.updateDoc(mainRef, { name: 'Rummikube Club' });
                         }
                         // חברות ראשי מהנתונים הישנים - טרנזקציה חסינת כפילות
@@ -4147,10 +4124,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             useEffect(() => {
                 (async () => {
                     try {
-                        const q = window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID));
-                        const snap = await window.fb.getDocs(q);
-                        // כולל בוטים (מוצגים כשחקנים רגילים כדי לא לחשוף שיש בוטים), פרט לקופת-הבוטים ול-GOD.
-                        setMems(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.status === 'approved' && m.uid !== 'bot_bank' && !GOD_EMAILS.includes((m.email || '').toLowerCase())));
+                        const result = await window.fb.httpsCallable(window.fb.functions,'getClubStandings')({clubId:CLUB_ID});
+                        setMems(result.data || []);
                     } catch(e) { setMems([]); }
                 })();
             }, []);
@@ -5954,7 +5929,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                                 <p className="text-slate-400 text-xs font-bold mb-3">בונים יד פרטית של 14, מושכים מהקופה או מהזרוק, ויורדים כשכל היד מסודרת.</p>
 
-                                {(isGodUser(user) || isBotAdder(user)) && (
+                                {(isGodUser(user)) && (
                                     <div className="mb-5 p-3 rounded-2xl bg-purple-950/25 border border-purple-500/30">
                                         <div className="text-[11px] font-black text-purple-300 mb-2"><i className="fa-solid fa-robot ml-1"></i> שולחנות בוטים · לפי סכום-המשחק שבחרת למעלה (רק אתה רואה)</div>
                                         <div className="grid grid-cols-3 gap-2">
@@ -7516,11 +7491,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // (זה היה מקור ה"תקיעה" בגרירה: כל תזוזה גרמה לרינדור של כל השולחן הענק).
             const dragPosRef = useRef({ x: 0, y: 0 });
             const hoverRef = useRef(null);
-            const hintRef = useRef(null);
             const [hoverTarget, setHoverTarget] = useState(null);
             // null = בלי קו הכנסה. {beforeId} = הקו מצויר לפני אותה קבוצה,
             // beforeId:null = בסוף הלוח.
-            const [insertHint, setInsertHint] = useState(null);
             const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
             const [showError, setShowError] = useState("");
             // תחושה: חלוקה מדורגת, אבן נמשכת, קבוצה מתיישבת
@@ -7645,15 +7618,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return () => ro.disconnect();
             }, [loading]);
 
-            /* גרירת קבוצה: אם נקודת ההכנסה שנמדדה היא הקבוצה הנגררת עצמה
-               (שכבר יוצאת מהמערך), ההכנסה האמיתית היא לפני הקבוצה שאחריה -
-               אחרת הקבוצה הייתה קופצת לסוף הלוח במקום להישאר במקומה. */
-            const mapInsertAfterSelf = (beforeId, groupId) => {
-                if (!groupId || beforeId !== groupId) return beforeId;
-                const idx = board.findIndex(g => g.id === groupId);
-                return idx >= 0 && idx < board.length - 1 ? board[idx + 1].id : null;
-            };
-
             const boardScale = useMemo(() => {
                 if (!board || board.length === 0 || !feltSize.w || !feltSize.h) return 1.0;
                 const small = window.innerWidth < 640;
@@ -7688,6 +7652,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             useEffect(() => { setFitShrink(0); }, [feltSize.w, feltSize.h]);
             useEffect(() => { if (board.length === 0) setFitShrink(0); }, [board.length === 0]);
             const finalScale = Math.max(0.55, Math.round((boardScale - fitShrink) * 100) / 100);
+            const boardLayout = useMemo(() => {
+                const short = window.innerWidth < 640 || window.innerHeight <= 540;
+                const tileWidth = (short ? 46 : 58) * finalScale;
+                const tileHeight = (short ? 54 : 67) * finalScale;
+                return window.MeldLayout.sharedBoard(board, feltSize.w, feltSize.h, tileWidth, tileHeight);
+            }, [board, feltSize, finalScale]);
             useEffect(() => {
                 const el = document.getElementById('felt-board');
                 if (!el) return;
@@ -7705,7 +7675,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                הטאב, הבוטים ממשיכים לזוז ולא נתקע המשחק. הצטרפות-בוטים אוטומטית (בשלב
                ההמתנה) עדיין דורשת הרשאת-כתיבה ל-bank (=כסף), ולכן רצה רק אצל GOD/מוסיף-בוטים. */
             const rkSeatedHumans = tableState ? Object.keys(tableState.players || {}).filter(u => tableState.players[u] && !tableState.players[u].isBot).sort() : [];
-            const rkCanBank = isGodUser(user) || isBotAdder(user);
+            const rkCanBank = isGodUser(user);
             const rkIsBotDriver = !!(tableState && (user.uid === rkSeatedHumans[0] || (rkCanBank && rkSeatedHumans.length === 0)));
             useEffect(() => {
                 if (!rkIsBotDriver || !tableState || tableState.phase === 'showdown') return;
@@ -8067,10 +8037,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             const zone = dropZone ? dropZone.getAttribute('data-drop') : null;
                             // רינדור רק כשאזור-היעד באמת השתנה (לא בכל פיקסל של תזוזה).
                             if (zone !== hoverRef.current) { hoverRef.current = zone; setHoverTarget(zone); }
-                            const rawHint = zone === 'board-new' ? boardInsertBeforeId(cx, cy) : undefined;
-                            const hintVal = rawHint === undefined ? null : { beforeId: dragDataRef.current?.type === 'group' ? mapInsertAfterSelf(rawHint, dragDataRef.current.groupId) : rawHint };
-                            const hintKey = hintVal ? String(hintVal.beforeId) : '';
-                            if (hintKey !== hintRef.current) { hintRef.current = hintKey; setInsertHint(hintVal); }
+
                         }
                     }
                 };
@@ -8090,8 +8057,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (longPressTimer.current) clearTimeout(longPressTimer.current);
                     longPressTimer.current = null;
                     dragDataRef.current = null;
-                    hoverRef.current = null; hintRef.current = null;
-                    setDragData(null); setHoverTarget(null); setInsertHint(null);
+                    hoverRef.current = null;
+                    setDragData(null); setHoverTarget(null);
                 };
                 const handlePointerUp = async (e) => {
                     if (longPressTimer.current) clearTimeout(longPressTimer.current);
@@ -8113,19 +8080,24 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     let actualTarget = dropZone ? dropZone.getAttribute('data-drop') : null;
 
                     const boardArea = document.getElementById('felt-board');
-                    let insertBeforeId = null;
+                    let placement = null;
                     if (boardArea && actualTarget !== 'rack' && !actualTarget?.startsWith('rack-slot-')) {
                         const rect = boardArea.getBoundingClientRect();
                         if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-                            insertBeforeId = boardInsertBeforeId(e.clientX, e.clientY);
-                            if (currentDrag.type === 'group') insertBeforeId = mapInsertAfterSelf(insertBeforeId, currentDrag.groupId);
+                            if (rect.width && rect.height) {
+                                const center = currentDrag.type === 'group' ? currentDrag.centerOffset : null;
+                                placement = {
+                                    x: (e.clientX - rect.left + (center?.x || 0)) / rect.width,
+                                    y: (e.clientY - rect.top + (boardArea.scrollTop || 0) + (center?.y || 0)) / rect.height
+                                };
+                            }
                             if (!actualTarget || (!actualTarget.startsWith('board-group-'))) actualTarget = 'board-new';
                         }
                     }
 
                     // שחרור קבוצה על עצמה = ביטול נקי, שום דבר לא זז
                     if (currentDrag.type === 'group' && actualTarget === `board-group-${currentDrag.groupId}`) {
-                        setDragData(null); setHoverTarget(null); setInsertHint(null);
+                        setDragData(null); setHoverTarget(null);
                         return;
                     }
 
@@ -8148,7 +8120,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     // שחרור מהלוח בלי יעד (או על אזור פסול) — ביטול נקי: הכל נשאר במקומו.
                     // בלי זה, אבן בודדת מהלוח הייתה נדחפת כקבוצה חדשה עם ה-id של קבוצת המקור.
                     if (currentDrag.source === 'board' && (!actualTarget || actualTarget === 'rack')) {
-                        setDragData(null); setHoverTarget(null); setInsertHint(null);
+                        setDragData(null); setHoverTarget(null);
                         return;
                     }
                     // מותר לסדר, אסור לקחת: למגש חוזרות רק אבנים שהתחילו בו את התור הזה
@@ -8156,7 +8128,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         const dragTiles = currentDrag.type === 'single' ? [currentDrag.tile] : currentDrag.tiles;
                         if (!dragTiles.every(t => startRackIds.has(t.id))) {
                             flashError('אבני השולחן נשארות על השולחן — מותר לסדר אותן, לא לקחת אותן למגש');
-                            setDragData(null); setHoverTarget(null); setInsertHint(null);
+                            setDragData(null); setHoverTarget(null);
                             return;
                         }
                     }
@@ -8213,15 +8185,17 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                              settledId = targetId;
                         } else {
                              const ng = newBoardGroup(tilesToAdd);
-                             spliceBefore(newBoard, insertBeforeId, ng);
+                             if (placement) ng.placement = placement;
+                             newBoard.push(ng);
                              settledId = ng.id;
                         }
                     }
                     else if (actualTarget === 'board-new') {
-                        // נופל בין שתי קבוצות (או בסוף) — נכנס בדיוק שם.
-                        // צירוף לקבוצה קיימת נעשה בהפלה עליה ממש, לא במגנט קרבה.
-                        const ng = newBoardGroup(tilesToAdd);
-                        spliceBefore(newBoard, insertBeforeId, ng);
+                        const previous = currentDrag.source === 'board' ? board.find(g => g.id === currentDrag.groupId) : null;
+                        const wholeGroup = previous && previous.tiles.length === tilesToAdd.length;
+                        const ng = wholeGroup ? {...previous, tiles:tilesToAdd} : newBoardGroup(tilesToAdd);
+                        if (placement) ng.placement = placement;
+                        newBoard.push(ng);
                         settledId = ng.id;
                     }
                     else if (actualTarget && actualTarget.startsWith('rack-slot-')) {
@@ -8256,7 +8230,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     setBoard(newBoard);
                     setDragData(null);
                     setHoverTarget(null);
-                    setInsertHint(null);
+
                     if (isMyTurn && actualTarget && (actualTarget === 'board-new' || actualTarget.startsWith('board-group-'))) {
                         playSnd('tile');
                         try { if (navigator.vibrate) navigator.vibrate(12); } catch(err) {}
@@ -8340,7 +8314,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 }
 
                 dragPosRef.current = { x: e.clientX, y: e.clientY };
-                hoverRef.current = null; hintRef.current = null; // מתחילים גרירה נקייה
+                hoverRef.current = null; // מתחילים גרירה נקייה
                 const gesture = { turnStartedAt: tableState?.turnStartedAt, type: 'single', tile, source, groupId, tileIndex, startX: e.clientX, startY: e.clientY, startX_pct: pctX, startY_pct: pctY };
                 dragDataRef.current = gesture;
                 setDragData(gesture);
@@ -8348,9 +8322,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (source === 'board') {
                     const grp = board.find(g => g.id === groupId);
                     if(grp) {
+                        const bounds = e.currentTarget.closest('[data-board-id]')?.getBoundingClientRect();
+                        const centerOffset = bounds ? {x:bounds.left + bounds.width/2 - e.clientX, y:bounds.top + bounds.height/2 - e.clientY} : null;
                         longPressTimer.current = setTimeout(() => {
                             if (navigator.vibrate) navigator.vibrate(50);
-                            setDragData({ turnStartedAt: tableState?.turnStartedAt, type: 'group', tiles: grp.tiles, source, groupId, startX: e.clientX, startY: e.clientY, startX_pct: grp.x, startY_pct: grp.y });
+                            setDragData({ turnStartedAt: tableState?.turnStartedAt, type: 'group', tiles: grp.tiles, source, groupId, centerOffset, startX: e.clientX, startY: e.clientY, startX_pct: grp.x, startY_pct: grp.y });
                         }, 300);
                     }
                 } else if (source === 'rack') {
@@ -8763,7 +8739,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     })}
                                 </div>
                                 {!isSeated && <button onClick={handleSit} className="bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-3 rounded-xl font-black w-full text-lg shadow-lg">התיישב בשולחן ({formatMoney(tableState.minBuyIn)})</button>}
-                                {(isBotAdder(user) || isGodUser(user)) && Object.keys(tableState.players || {}).length < (Number(tableState.maxPlayers) || 4) && (
+                                {(isGodUser(user)) && Object.keys(tableState.players || {}).length < (Number(tableState.maxPlayers) || 4) && (
                                     <button onClick={handleAddBot} className="w-full mt-2 bg-purple-600/80 hover:bg-purple-500 text-white py-2.5 rounded-2xl font-black border border-purple-400/30">➕ הוסף בוט</button>
                                 )}
                                 <button onClick={handleLeave} className="mt-4 text-slate-400 hover:text-white underline text-sm font-bold">חזרה ללובי</button>
@@ -8827,15 +8803,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
 
                         <div id="felt-board" data-drop="board-new" className="flex-1 relative overflow-auto">
-                            <div className="board-flow">
-                                {board.map((groupObj, gIdx) => {
+                            <div className="board-flow shared-free-board" style={{height:boardLayout.height || undefined}}>
+                                {board.map(groupObj => {
                                     const isMyNewGroup = isMyTurn && !hasDropped && !startIdsSet.has(groupObj.id);
-                                    const nextId = board[gIdx + 1] ? board[gIdx + 1].id : '';
+                                    const box = boardLayout.boxes.get(groupObj.id);
                                     return (
                                     <React.Fragment key={groupObj.id}>
-                                        {insertHint && insertHint.beforeId === groupObj.id && <div className="board-caret" />}
-                                        <div data-drop={`board-group-${groupObj.id}`} data-board-id={groupObj.id} data-board-next={nextId}
-                                             style={{ pointerEvents: dragData?.type === 'group' && dragData.groupId === groupObj.id ? 'none' : undefined }}
+                                        <div data-drop={`board-group-${groupObj.id}`} data-board-id={groupObj.id}
+                                             data-meld={validateGroup(groupObj.tiles) ? 'valid' : 'loose'}
+                                             style={{ ...box, position:box ? 'absolute' : undefined, pointerEvents: dragData?.type === 'group' && dragData.groupId === groupObj.id ? 'none' : undefined }}
                                              className={`board-group ${settleGid === groupObj.id ? 'group-settle' : ''} ${hoverTarget === `board-group-${groupObj.id}` ? 'bg-emerald-400/20 shadow-[0_0_0_2px_rgba(16,185,129,0.9)]' : !validateGroup(groupObj.tiles) ? 'board-invalid-group' : isMyNewGroup ? 'shadow-[0_0_0_2px_rgba(226,150,74,0.85)] bg-amber-500/10' : ''}`}>
                                             {groupObj.tiles.map((t, tIdx) => (
                                                 <div key={t.id} onPointerDown={(e) => startDrag(e, t, 'board', groupObj.id, tIdx)} className={`rummy-tile board-tile flex items-center justify-center cursor-grab active:cursor-grabbing${jcls(t.val)} ${dragData?.type === 'group' && dragData.groupId === groupObj.id ? 'opacity-30' : dragData?.tile?.id === t.id ? 'opacity-30' : ''}`} style={{ color: inkOf(t.color) }}><JK v={t.val} /></div>
@@ -8843,8 +8819,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         </div>
                                     </React.Fragment>
                                 )})}
-                                {insertHint && insertHint.beforeId === null && <div className="board-caret" />}
-                                {board.length === 0 && isPlaying && !insertHint && (
+                                {board.length === 0 && isPlaying && (
                                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                                         <span className="board-empty-hint font-black text-lg">גרור אבנים לכאן כדי לפתוח סדרות</span>
                                     </div>
@@ -8877,7 +8852,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <div className="flex items-center justify-between px-2 pb-1 gap-2 flex-wrap">
                                     <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · {handPending ? 'טוען אבנים…' : '📦 ' + myTileCount}</span>
                                     <span className="flex items-center gap-2 text-[10px] font-bold">
-                                        <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} נק׳/נק'</span>
+                                        <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} נק׳ לנקודה</span>
                                         <span className="text-[#6b5230]">קופה {(tableState.deck || []).length}</span>
                                         {!hasDropped && <span className="text-amber-100 bg-amber-900/70 border border-amber-500/60 px-2 py-0.5 rounded-full">טרם ירדת · {FIRST_MELD_MIN}+</span>}
                                     </span>
@@ -9128,10 +9103,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             );
         };
 
-        function FreeRamiSurface({boardSlots, rackSlots, columns, tiles, tall, onDiscard, canDiscard, pile, flashId}) {
+        function FreeRamiSurface({boardSlots, rackSlots, columns, tiles, tall, onDiscard, canDiscard, pile, flashId, layoutMemory}) {
             const surface = useRef(null);
             const gesture = useRef(null);
-            const [locations, setLocations] = useState({});
+            const view = tall ? 'portrait' : 'landscape';
+            const [locations, setLocations] = useState(() => layoutMemory?.[view] || {});
+            useEffect(() => { if (layoutMemory) layoutMemory[view] = locations; }, [locations,layoutMemory,view]);
             const [moving, setMoving] = useState([]);
             const [preview, setPreview] = useState(null);
             const width = .96 / columns;
@@ -9139,13 +9116,18 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const rows = Math.ceil(slots.length / columns);
             const rowHeight = (tall ? .95 : .68) / rows;
             const height = rowHeight * .90;
-            const points = {};
+            const anchors = slots.map((_,index) => ({
+                x:.02 + (index % columns + .5) * width,
+                y:(tall ? .025 : .32) + (Math.floor(index / columns) + .55) * rowHeight
+            }));
+            const points = Object.fromEntries(Object.entries(locations).filter(([id]) => tiles[id]));
+            const intersects = (p,q) => Math.abs(q.x-p.x) < width*.83 && Math.abs(q.y-p.y) < height*.84;
             slots.forEach((id,index) => {
-                if (!id || !tiles[id]) return;
-                points[id] = locations[id] || {
-                    x:.02 + (index % columns + .5) * width,
-                    y:(tall ? .025 : .32) + (Math.floor(index / columns) + .55) * rowHeight
-                };
+                if (!id || !tiles[id] || points[id]) return;
+                const occupied = Object.values(points);
+                const fits = p => occupied.every(q => !intersects(p,q));
+                const preferred = anchors[index];
+                points[id] = fits(preferred) ? preferred : anchors.find(fits) || preferred;
             });
             const sets = window.MeldLayout.freeGroups(points, width, height, tiles, validateGroup);
             const member = new Map();
@@ -9201,7 +9183,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         const overlapsControl=controls && Object.values(next).some(p=>
                             r.left+(p.x+width/2)*r.width>controls.left && r.left+(p.x-width/2)*r.width<controls.right &&
                             r.top+(p.y+height/2)*r.height>controls.top && r.top+(p.y-height/2)*r.height<controls.bottom);
-                        const intersects=(p,q)=>Math.abs(q.x-p.x)<width*.83 && Math.abs(q.y-p.y)<height*.84;
                         const others=Object.entries(points).filter(([id])=>!g.ids.includes(id));
                         const collisions=others.filter(([,p])=>Object.values(next).some(q=>intersects(p,q)));
                         if(!overlapsControl && collisions.length===0)setLocations(previous=>({...previous,...next}));
@@ -9377,7 +9358,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const q = window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID));
                     const unsub = window.fb.onSnapshot(q, (s) => {
                         const map = {};
-                        s.docs.forEach(d => { const m = d.data(); const uid = m.uid || d.id.split('_')[0]; if (!uid) return; const owner = (m.role === 'club_owner') || (SITE_OWNER_EMAILS.includes((m.email || '').toLowerCase().trim())); map[uid] = { ...playerLevel(m.stats, m.joinedAt, { owner }), stats: m.stats || {}, owner }; });
+                        s.docs.forEach(d => { const m = d.data(); const uid = m.uid || d.id.split('_')[0]; if (!uid) return; const owner = (m.role === 'club_owner'); map[uid] = { ...playerLevel(m.stats, m.joinedAt, { owner }), stats: m.stats || {}, owner }; });
                         setMemRanks(map);
                     }, () => {});
                     return () => unsub();
@@ -9396,7 +9377,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // מי מריץ את מהלכי-הבוטים הקיימים: השחקן-האנושי עם ה-uid הקטן ביותר בשולחן
             // (או GOD/מוסיף-בוטים אם אין אנושיים). כך בוטים שנוספו ידנית אכן משחקים.
             const seatedHumans = t ? Object.keys(t.players || {}).filter(u => t.players[u] && !t.players[u].isBot).sort() : [];
-            const isBotDriver = !!(t && (user.uid === seatedHumans[0] || ((isGodUser(user) || isBotAdder(user)) && seatedHumans.length === 0)));
+            const isBotDriver = !!(t && (user.uid === seatedHumans[0] || ((isGodUser(user)) && seatedHumans.length === 0)));
 
             // ── שני אזורים כמו ברמיקוב: "לוח" עליון לבניית קומבינציות (מודגש בירוק),
             //    ו"מגש" תחתון אישי לסידור חופשי של האבנים בגרירה. גוררים אבן בין/בתוך האזורים.
@@ -9526,6 +9507,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return unplaced;
             };
             const [arrangement, setArrangement] = useState(0);
+            const layoutMemory = useMemo(() => ({}), [arrangement, tableDocId, user.uid]);
             const placeLayout = (meldIds, looseIds) => {
                 setArrangement(n => n+1);
                 const board = Array(BOARD_N).fill(null), rack = Array(RACK_N).fill(null);
@@ -10298,7 +10280,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     ? <button onClick={handleSit} className="w-full bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white py-3 rounded-2xl font-black text-lg shadow-lg">התיישב בשולחן ({formatMoney(t.rakeMode === 'flat' ? round2((Number(t.minBuyIn) || 0) + (Number(t.rakeFee) || 0)) : t.minBuyIn)} נק׳)</button>
                                     : <><div className="text-emerald-400 font-black py-2">אתה בפנים · ממתין לשחקנים…</div>
                                         <button onClick={leaveTable} className="w-full mt-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-2xl font-black border border-white/10">עזוב שולחן וקבל החזר מלא ←</button></>}
-                                {(isBotAdder(user) || isGodUser(user)) && uids.length < (Number(t.maxPlayers) || 4) && (
+                                {(isGodUser(user)) && uids.length < (Number(t.maxPlayers) || 4) && (
                                     <button onClick={handleAddBot} className="w-full mt-2 bg-purple-600/80 hover:bg-purple-500 text-white py-2.5 rounded-2xl font-black border border-purple-400/30">➕ הוסף בוט</button>
                                 )}                            </div>
                         </div>
@@ -10515,7 +10497,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         <div className="rami-approved-layout">
                             <div className="rami-felt-frame">
                             <div className="tile-opponent-row">{oppCards}</div>
-                            <FreeRamiSurface key={arrangement} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={false} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'} pile={poolStrip}/>
+                            <FreeRamiSurface key={arrangement} layoutMemory={layoutMemory} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={false} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'} pile={poolStrip}/>
                             </div>
                             <div className="tile-action-bar">
                                 <div className={`tile-self-pod ${myTurn ? "is-active" : ""}`}><img src={avatarUrl({...meP,uid:user.uid})} alt="" /><div><strong>{user.username}</strong><small>{myHand.filter(Boolean).length} אבנים</small></div><span className="tile-turn-clock" aria-label={`נותרו ${timeLeft} שניות`}>{timeLeft}</span><div className="rami-action-hint">{turnBannerEl}</div></div>
@@ -10539,7 +10521,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <div className="shrink-0 px-2 pt-1 pb-0.5">{poolStrip}</div>
                             <div className="shrink-0 mx-2 mt-0.5">{turnBannerEl}</div>
                             <div style={{ touchAction: 'none' }} className={`flex-1 min-h-0 flex flex-col mt-1 overflow-y-auto ${isSeated ? 'rummy-rack' : ''}`}>
-                                {isSeated ? <><TileSortControls onRuns={sortRuns} onSets={sortSets} onArrange={autoArrange}/><FreeRamiSurface key={arrangement} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={true} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'}/></> : spectatorPanel}
+                                {isSeated ? <><TileSortControls onRuns={sortRuns} onSets={sortSets} onArrange={autoArrange}/><FreeRamiSurface key={arrangement} layoutMemory={layoutMemory} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={true} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'}/></> : spectatorPanel}
                             </div>
                             {actionBar}
                         </>

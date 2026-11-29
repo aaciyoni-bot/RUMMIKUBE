@@ -34,3 +34,22 @@ const fixture=(hand,cols=13)=>({tiles:Object.fromEntries(hand.map(t=>[t.id,t])),
  const rec=layout.recognize(slots,7,tiles,validate);assert.equal(rec.valid[5],false,'a run cannot cross the shelf boundary');
 }
 console.log('PASS: adjacent 123 + 9999, full rows, long runs, joker rules, tile conservation, row boundaries and stable layout');
+
+{
+ const groups=[
+   {id:'old',x:50,y:50,tiles:run(3,3)},
+   {id:'manual',placement:{x:.643,y:.713},tiles:run(6,4)},
+   {id:'same',placement:{x:.643,y:.713},tiles:run(4,3)}
+ ];
+ for (const [width,height] of [[900,320],[450,170],[250,105]]) {
+   const layoutResult=layout.sharedBoard(groups,width,height,42,45);
+   const boxes=[...layoutResult.boxes.values()], manual=layoutResult.boxes.get('manual');
+   assert.ok(Math.abs(manual.left+manual.width/2-Math.min(width-4-manual.width/2,width*.643))<.001);
+   assert.ok(Math.abs(manual.top+manual.height/2-height*.713)<.001);
+   for(const box of boxes){
+     assert.ok(box.left>=0 && box.left+box.width<=width && box.top>=0 && box.top+box.height<=layoutResult.height);
+     for(const other of boxes.filter(b=>b!==box))
+       assert.ok(box.left+box.width<=other.left || other.left+other.width<=box.left || box.top+box.height<=other.top || other.top+other.height<=box.top);
+   }
+ }
+}
