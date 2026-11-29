@@ -1003,7 +1003,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
-<link rel="stylesheet" href="assets/css/club-screens.css?v=2">
+<link rel="stylesheet" href="assets/css/club-screens.css?v=200">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
 <link rel="stylesheet" href="assets/css/rami-table.css?v=198">
 <script src="assets/js/table-orientation.js?v=198"></script>
@@ -1013,7 +1013,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v199';
+        window.__APP_VER = 'v200';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3921,14 +3921,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         function canOpenManagement(user){
             return !!user && (isGodUser(user) || [ROLES.SUPER_ADMIN,ROLES.CLUB_OWNER,ROLES.MANAGER,ROLES.AGENT].includes(user.role));
         }
-        function RackManage({god,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,settlements='/backoffice.html',onPlayers}){
+        function RackManage({god,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,section,onSection,settlements='/backoffice.html'}){
             return <section className="rk-ui rk-management" dir="ltr" id="rk-management"><RackBrand inline/><h1>Club Management</h1>
-                <nav className="rk-switch"><a href="#rk-management">Overview</a><a href="#bo-players" onClick={onPlayers}>Players</a><a href={settlements}>Settlements</a></nav>
+                <nav className="rk-switch rk-management-nav" aria-label="Club Management">
+                    <button type="button" aria-current={section==='overview'?'page':undefined} onClick={()=>onSection('overview')}>Overview</button>
+                    <button type="button" aria-current={section==='players'?'page':undefined} onClick={()=>onSection('players')}>Players</button>
+                    <a href={settlements}>Settlements</a>
+                </nav>
+                {section==='overview' && <>
                 <a className="rk-surface rk-settlement" href={settlements}><RackCoins/><span><strong>Settlement Center</strong><small>Weekly summary, tickets and reports.</small></span><b aria-hidden="true">›</b></a>
                 {god && <DeletionInbox/>}
                 {god && <section className="rk-surface rk-admin-panel"><h2>🤖 Bot Controls</h2><div className="rk-admin-pair"><button className="rk-btn" onClick={onCreate}>＋ 20 Bots</button><span className="rk-surface">{count ?? '…'} in System</span></div>
                     <button className="rk-btn" onClick={onRename}>✎　Rename Bots</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'Disable Bots':'Enable Bots'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>}
-                {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>;
+                {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</>}</section>;
         }
         function RackRotate({onContinue,onLandscape}){
             return <section className="rk-ui rk-rotate" dir="ltr" role="dialog" aria-modal="true" aria-label="Rotate to Landscape"><div><RackBrand/><h1>Rotate to Landscape</h1><p>For the best playing experience, please rotate your device.</p>
@@ -6520,6 +6525,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         }
 
         function BackofficeView({ user, clubSettings, showToast }) {
+            const [section,setSection] = useState('overview');
+            const [memberListState,setMemberListState] = useState('loading');
             const [usersList, setUsersList] = useState([]);
             const god = isGodUser(user);
             const [botTotal,setBotTotal] = useState(null);
@@ -6559,6 +6566,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }, []);
             const [search, setSearch] = useState('');
             const [memFilter, setMemFilter] = useState('all'); // all / agents / managers / banned
+            const transferInFlight = useRef(false);
             const [balBox, setBalBox] = useState(null);        // מודל הפקדה/משיכה: { mem, dir, amt }
             const [mergeBox, setMergeBox] = useState(null);    // מודל מיזוג-כפילות: { keep, drops:[...] }
             const [mergeAllBusy, setMergeAllBusy] = useState(false);
@@ -6610,9 +6618,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             useEffect(() => {
                 const memQ = window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID));
+                setMemberListState('loading');
                 const unsub = window.fb.onSnapshot(memQ, (snap) => {
-                    setUsersList(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-                });
+                    const suffix = '_' + CLUB_ID;
+                    setUsersList(snap.docs.map(doc => {
+                        const data=doc.data();
+                        return {...data,id:doc.id,uid:data.uid || (doc.id.endsWith(suffix) ? doc.id.slice(0,-suffix.length) : '')};
+                    }));
+                    setMemberListState('ready');
+                },()=>{setUsersList([]);setMemberListState('error');});
                 return unsub;
             }, [user.uid, CLUB_ID]);
 
@@ -6666,20 +6680,22 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch (e) { showToast(fnErr(e), 'error'); }
             };
             // פתיחת מודל הפקדה/משיכה במקום window.prompt - עם תצוגה חיה של שתי היתרות
-            const adjustBalance = (target, isDeposit) => setBalBox({ mem: target, dir: isDeposit ? 'in' : 'out', amt: '' });
+            const adjustBalance = (target, isDeposit) => {if (!transferInFlight.current) setBalBox({ mem: target, dir: isDeposit ? 'in' : 'out', amt: '' });};
             const applyBalance = async () => {
-                if (!balBox) return;
+                if (!balBox || transferInFlight.current || !canUseCashier) return;
                 const target = balBox.mem, isDeposit = balBox.dir === 'in';
                 // מעגלים את הסכום כבר עכשיו לאגורות שלמות - אחרת עיגול כל צד בנפרד
                 // אחרי החיסור יכול ליצור/להשמיד אגורה (הפקדת 0.005 = יש-מאין).
                 const amount = round2(parseFloat(balBox.amt));
-                if (!amount || isNaN(amount) || amount < 0.01) return;
+                if (!Number.isFinite(amount) || amount < 0.01) return;
+                transferInFlight.current = true;
                 setBalBox(null);
                 try {
                     // הקופה מאומתת בשרת: רק צוות רשאי, הסכום מעוגל ומאומת, נרשם ליומן.
                     await window.fb.httpsCallable(window.fb.functions, 'walletAdjust')({ clubId: CLUB_ID, targetUid: target.uid, dir: isDeposit ? 'in' : 'out', amount });
                     showToast(isDeposit ? `הופקדו ${formatMoney(amount)} ל-${target.username}` : `נמשכו ${formatMoney(amount)} מ-${target.username}`, "success");
                 } catch (e) { showToast((e && e.message && !/internal|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה", "error"); }
+                finally {transferInFlight.current=false;}
             };
 
             // חסימה/שחרור: חבר חסום לא עובר את מסך הכניסה, ונשאר גלוי כאן לשחרור
@@ -6821,12 +6837,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }, []);
             const isAgentOnly = user.role === ROLES.AGENT;
             const canManageAny = isOwner || user.role === ROLES.MANAGER;
+            const canUseCashier = canManageAny || god;
             const myAgentMem = usersList.find(x => x.uid === user.uid);
             const copyText = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); showToast(msg, "success"); } catch(e) { showToast(txt, "info"); } };
             const realPlayers = usersList.filter(u => u.status === 'approved' && !u.isBot);
             // סוכן שאינו בעלים/מנהל רואה ומנהל רק את השחקנים שלו
-            const players = usersList.filter(u => (u.status === 'approved' || u.status === 'banned') && u.uid !== user.uid && !u.isBot && u.uid !== 'bot_bank')
-                .filter(u => canManageAny || u.agentUid === user.uid)
+            const players = usersList.filter(u => (u.status === 'approved' || u.status === 'banned') && u.uid && u.uid !== user.uid && !u.isBot && u.uid !== 'bot_bank')
+                .filter(u => canUseCashier || u.agentUid === user.uid)
                 .filter(u => memFilter === 'all' || (memFilter === 'agents' && u.role === ROLES.AGENT) || (memFilter === 'managers' && u.role === ROLES.MANAGER) || (memFilter === 'banned' && u.status === 'banned'))
                 .filter(u => !search || (u.username||'').toLowerCase().includes(search.toLowerCase()) || (u.email||'').toLowerCase().includes(search.toLowerCase()) || (u.playerId||'').toLowerCase().includes(search.toLowerCase()));
 
@@ -6904,7 +6921,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return (
                 <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
-                        <RackManage god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
+                        <RackManage section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
+                        {section==='overview' && <>
                         <div className="flex gap-2 flex-wrap mb-3">
                             {god && <button className="text-xs text-slate-400" onClick={handleDeleteBots}>Delete bots</button>}
                             {user.role===ROLES.SUPER_ADMIN && Object.values(phoneGroups).some(g=>g.length>=2) && <button onClick={doMergeAllDups} disabled={mergeAllBusy}>Merge duplicate phone records</button>}
@@ -7075,7 +7093,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         </div>
 
                         {/* שחקנים: העברות צ'יפים + תפקידים */}
-                        {playerFile && <PlayerFileModal mem={playerFile} agentName={agentName} canEdit={isOwner || canManageAny || playerFile.agentUid === user.uid} onClose={() => setPlayerFile(null)} showToast={showToast} />}
+
                         {assignFor && ReactDOM.createPortal(
                             <div dir="rtl" className="fixed inset-0 z-[320] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setAssignFor(null)}>
                                 <div onClick={e=>e.stopPropagation()} className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center">
@@ -7146,7 +7164,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             </div>
                         )}
 
-                        <div id="bo-players" className="glass-panel p-6 rounded-3xl mb-6">
+                        </>}
+                        {playerFile && <PlayerFileModal mem={playerFile} agentName={agentName} canEdit={isOwner || canManageAny || playerFile.agentUid === user.uid} onClose={() => setPlayerFile(null)} showToast={showToast} />}
+                        {section==='players' && <div id="bo-players" className="glass-panel p-6 rounded-3xl mb-6">
                             <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                                 <h3 className="text-lg font-black text-white flex items-center gap-2">
                                     <span className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center"><i className="fa-solid fa-money-bill-transfer text-emerald-400 text-sm"></i></span>
@@ -7154,7 +7174,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </h3>
                                 <div className="relative">
                                     <i className="fa-solid fa-magnifying-glass absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
-                                    <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="חיפוש שחקן..." className="bg-slate-900/80 border border-white/10 rounded-full pr-9 pl-4 py-2 text-sm text-white w-52 outline-none focus:border-emerald-500/50" />
+                                    <input value={search} onChange={e=>setSearch(e.target.value)} aria-label="חיפוש שחקן" placeholder="חיפוש לפי שם או מזהה שחקן" className="bg-slate-900/80 border border-white/10 rounded-full pr-9 pl-4 py-2 text-sm text-white w-52 outline-none focus:border-emerald-500/50" />
                                 </div>
                             </div>
                             <div className="flex items-center gap-1.5 mb-3 flex-wrap">
@@ -7162,6 +7182,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <button key={id} onClick={()=>setMemFilter(id)} className={`text-[10px] font-black px-3 py-1 rounded-full border transition-colors ${memFilter === id ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900 border-white/10 text-slate-400 hover:text-white'}`}>{lb}</button>
                                 ))}
                             </div>
+                            {players.length===0 && <p role="status" className="py-3 text-sm">{memberListState==='loading'?'טוען שחקנים…':memberListState==='error'?'טעינת רשימת השחקנים נכשלה.':search?'לא נמצאו שחקנים בחיפוש הזה.':'אין שחקנים להצגה.'}</p>}
                             <div className="club-player-grid">
                                 {players.map((u, pi) => {
                                     // תוצאה מאוחדת: מסכם את כל החשבונות של אותו טלפון, כדי שתראה
@@ -7190,8 +7211,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         </div>
                                         {/* שורה תחתונה: פעולות ברוחב מלא, בלי חפיפה */}
                                         <div className="flex items-center gap-2 mt-2.5">
-                                            <button onClick={()=>adjustBalance(u, true)} className="flex-1 h-9 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 hover:from-emerald-400 text-white font-black text-sm shadow-md flex items-center justify-center gap-1"><span className="text-lg">+</span> הפקד</button>
-                                            <button onClick={()=>adjustBalance(u, false)} className="flex-1 h-9 rounded-xl bg-slate-800 hover:bg-rose-900 text-white font-black text-sm border border-white/10 flex items-center justify-center gap-1"><span className="text-lg">−</span> משוך</button>
+                                            {canUseCashier && <><button type="button" onClick={()=>adjustBalance(u, true)} className="flex-1 h-9 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 hover:from-emerald-400 text-white font-black text-sm shadow-md flex items-center justify-center gap-1"><span aria-hidden="true" className="text-lg">+</span> הטען צ׳יפים</button>
+                                            <button onClick={()=>adjustBalance(u, false)} className="flex-1 h-9 rounded-xl bg-slate-800 hover:bg-rose-900 text-white font-black text-sm border border-white/10 flex items-center justify-center gap-1"><span className="text-lg">−</span> משוך</button></>}
                                             {isOwner && (
                                                 <button onClick={()=>openRoleEditor(u)} className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-blue-900 text-slate-300 hover:text-white border border-white/10 shrink-0" title="תפקיד ושיוך סוכן"><i className="fa-solid fa-user-gear text-xs"></i></button>
                                             )}
@@ -7212,7 +7233,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     );
                                 })}
                             </div>
-                        </div>
+                        </div>}
                     </div>
 
                     {/* מודל מיזוג-כפילות: מאחד חשבונות אורח כפולים (אותו טלפון) לחשבון אחד */}
@@ -7263,11 +7284,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
                     {/* מודל הפקדה/משיכה: סכומים מהירים + תצוגה חיה של שתי היתרות */}
                     {balBox && (() => {
-                        const amt = parseFloat(balBox.amt) || 0;
+                        const amt = round2(Number(balBox.amt)) || 0;
                         const dep = balBox.dir === 'in';
                         const myAfter = round2((user.balance || 0) + (dep ? -amt : amt));
                         const hisAfter = round2((balBox.mem.balance || 0) + (dep ? amt : -amt));
-                        const bad = amt <= 0 || myAfter < 0 || hisAfter < 0;
+                        const shortfall = dep ? myAfter < 0 : hisAfter < 0;
+                        const bad = !Number.isFinite(amt) || amt < 0.01 || shortfall;
                         return (
                             <div className="fixed inset-0 z-[500] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl" onClick={()=>setBalBox(null)}>
                                 <div className="glass-panel rounded-3xl p-6 w-full max-w-sm animate-pop-in" onClick={e=>e.stopPropagation()}>
@@ -7294,8 +7316,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                             <div className={`font-black text-sm ${hisAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(balBox.mem.balance || 0)} ← {formatMoney(hisAfter)}</div>
                                         </div>
                                     </div>
+                                    {shortfall && <p role="status" className="mb-3 text-sm text-rose-400">{dep?'אין מספיק צ׳יפים ביתרת המנהל לטעינה הזו.':'אין מספיק צ׳יפים ביתרת השחקן למשיכה הזו.'}</p>}
                                     <div className="flex gap-2">
-                                        <button disabled={bad} onClick={applyBalance} className={`flex-1 py-3 rounded-xl font-black text-white ${bad ? 'bg-slate-800 opacity-40' : dep ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-700 hover:bg-rose-600'}`}>{dep ? 'הפקד' : 'משוך'} {amt > 0 ? formatMoney(amt) : ''}</button>
+                                        <button disabled={bad} onClick={applyBalance} className={`flex-1 py-3 rounded-xl font-black text-white ${bad ? 'bg-slate-800 opacity-40' : dep ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-700 hover:bg-rose-600'}`}>{dep ? 'אשר טעינה' : 'משוך'} {amt > 0 ? formatMoney(amt) : ''}</button>
                                         <button onClick={()=>setBalBox(null)} className="px-5 py-3 rounded-xl font-bold text-slate-300 bg-slate-800 border border-white/10">ביטול</button>
                                     </div>
                                 </div>
