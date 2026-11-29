@@ -28,7 +28,12 @@ w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-rea
 const root = w.ReactDOM.createRoot(w.document.getElementById('root'));
 const btn = label => [...w.document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
 const body = () => w.document.body.textContent;
-const tables = [{docId:'x',type:'rami',players:{me:{}},minBuyIn:50,maxPlayers:4},{docId:'y',type:'rummikub',players:{},minBuyIn:25,maxPlayers:4}];
+const tables = [{docId:'x',type:'rami',phase:'playing',players:{me:{},p1:{},p2:{},p3:{}},minBuyIn:50,maxPlayers:4},
+    {docId:'empty-rami',type:'rami',phase:'waiting',players:{},minBuyIn:75,maxPlayers:4},
+    {docId:'y',type:'rummikub',phase:'waiting',players:{},minBuyIn:25,maxPlayers:4},
+    {docId:'full-rami',type:'rami',phase:'waiting',players:{a:{},b:{}},minBuyIn:91,maxPlayers:2},
+    {docId:'full-open',type:'rummikub',phase:'waiting',players:{a:{},b:{}},minBuyIn:92,maxPlayers:2},
+    {docId:'closed',type:'rummikub',phase:'closed',players:{a:{}},minBuyIn:93,maxPlayers:4}];
 const noop = ()=>{};
 let resume;
 function Lobby({user}) {
@@ -41,25 +46,25 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const me = {uid:'me',username:'Alex',playerId:'ABC123',balance:73.5,role:'player'};
     w.fb.auth.currentUser={uid:'me'};
     await render(h(Lobby,{user:me}));
-    assert.match(body(),/Welcome, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
-    await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('Return to my table')));assert.equal(resume,'x');
-    await click(btn('Rummy'));assert.match(body(),/Closed Rummy/);assert.doesNotMatch(body(),/Bot Tables|New Table/);
-    await click(btn('‹ Home'));await click(btn('Rummikub'));assert.match(body(),/Open Rummikub/);
+    assert.match(body(),/שלום, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
+    await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
+    await click(btn('רמי סגור'));assert.match(body(),/רמי סגור/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
+    await click(btn('בית ›'));await click(btn('רמיקוב פתוח'));assert.match(body(),/רמיקוב פתוח/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     assert.equal(w.screens.canOpenManagement(me),false);
     for(const [role,god,expectsNew] of [['manager',false,true],['super_admin',false,true],['player',true,false]]){
         await render(null);
         w.screens.setAccess({uid:'me',god});
         const user={...me,role,managedGames:['rami']};
         assert.equal(w.screens.canOpenManagement(user),true);
-        await render(h(Lobby,{user}));await click(btn('Rummy'));
-        assert.equal(body().includes('New Table'),expectsNew);assert.equal(body().includes('Bot Tables'),god);
+        await render(h(Lobby,{user}));await click(btn('רמי סגור'));
+        assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
-        assert.equal(body().includes('Bot Controls'),god);assert.equal(subscriptions.has('users:isBot'),god);
-        assert.equal(body().includes('Block Phone'),god);
+        assert.equal(body().includes('ניהול בוטים'),god);assert.equal(subscriptions.has('users:isBot'),god);
+        assert.equal(body().includes('חסימת מספר'),god);
     }
     w.screens.setAccess({uid:'old-identity',god:true});
     await render(h(w.screens.BackofficeView,{user:{...me,role:'manager'},clubSettings:{rakePct:6},showToast:noop}));
-    assert.equal(body().includes('Bot Controls'),false);assert.equal(subscriptions.has('users:isBot'),false);
+    assert.equal(body().includes('ניהול בוטים'),false);assert.equal(subscriptions.has('users:isBot'),false);
     // Both management sections must keep the game route and the selected club.
     await render(null);
     const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25};
@@ -74,9 +79,9 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6},showToast:msg=>toasts.push(msg)});
     await render(manage(manager));
     const route=w.location.href;
-    await click(btn('Players'));
+    await click(btn('שחקנים'));
     assert.equal(w.location.href,route);
-    assert.equal(btn('Players').getAttribute('aria-current'),'page');
+    assert.equal(btn('שחקנים').getAttribute('aria-current'),'page');
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
     assert.equal(w.document.querySelector('#bo-overview'),null);
     await click(btn('+ הטען צ׳יפים'));
@@ -86,9 +91,9 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await click(btn('100.00'));await click(btn('אשר טעינה 100.00'));
     assert.deepEqual(calls,[{clubId:'main',targetUid:'p1',dir:'in',amount:100}]);
     assert.match(toasts.at(-1),/100.00.*Rina/);
-    await click(btn('Overview'));assert.ok(w.document.querySelector('#bo-overview'));
+    await click(btn('סקירה'));assert.ok(w.document.querySelector('#bo-overview'));
     assert.equal(w.location.href,route);
-    await render(manage({...manager,role:'agent'}));await click(btn('Players'));
+    await render(manage({...manager,role:'agent'}));await click(btn('שחקנים'));
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
     assert.equal(btn('+ הטען צ׳יפים'),undefined);
     w.innerWidth=390;w.innerHeight=820;
@@ -101,9 +106,9 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(sideways(),true);assert.equal(w.RKTable.width(),820);
     assert.equal(w.document.querySelector('[role=dialog]'),null);
     await React.act(async()=>w.dispatchEvent(new w.Event('rk-choose-orientation')));
-    await click(btn('Continue in portrait'));assert.equal(sideways(),false);
+    await click(btn('המשך לאורך'));assert.equal(sideways(),false);
     await React.act(async()=>w.dispatchEvent(new w.Event('rk-choose-orientation')));
-    await click(btn('Play in landscape'));assert.equal(sideways(),true);
+    await click(btn('שחקו לרוחב'));assert.equal(sideways(),true);
     await React.act(async()=>{w.innerWidth=820;w.innerHeight=390;w.dispatchEvent(new w.Event('resize'));});
     assert.equal(sideways(),false);assert.equal(w.RKTable.width(),820);
     await React.act(async()=>{w.innerWidth=390;w.innerHeight=820;w.dispatchEvent(new w.Event('resize'));});
