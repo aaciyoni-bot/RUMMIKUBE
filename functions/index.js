@@ -1078,7 +1078,7 @@ exports.godClubStats = onCall(async (request) => {
     await db.doc(`memberships/${ownerUid}_${cid}`).update({clubProfits: realRake});
     clubProfits = realRake;
   }
-  return {ok: true, realRake, ratedGames, botVsHuman, clubProfitsStored: clubProfits, applied: !!apply};
+  return {ok: true, realRake, ratedGames, ...(isGodEmail(email) ? {botVsHuman} : {}), clubProfitsStored: clubProfits, applied: !!apply};
 });
 
 // ── כניסת-אורח דטרמיניסטית: הטלפון = החשבון (uid קבוע guest_<טלפון>) ──────────

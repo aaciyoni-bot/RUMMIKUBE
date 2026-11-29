@@ -110,7 +110,8 @@ service cloud.firestore {
     match /clubs/{id} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.ownerUid == uid();
-      allow update: if isGod() || resource.data.ownerUid == uid() || isStaffOf(id);
+      allow update: if isGod() || (signedIn() && (resource.data.ownerUid == uid() || isStaffOf(id))
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['botsActive']));
       allow delete: if isGod() || resource.data.ownerUid == uid();
     }
 

@@ -1003,37 +1003,16 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
+<link rel="stylesheet" href="assets/css/club-screens.css?v=2">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=1">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=3">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=4">
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
-<!-- ═══ ORIZIS INTRO · Rummikube Clubs ═══ -->
-<div id="orizis-intro" class="rami-opening" aria-label="RUMMIKUBE by ORIZIS TECHNOLOGY">
-  <video muted playsinline preload="none" poster="assets/design/rami-intro.webp" aria-hidden="true"></video>
-  <div class="rami-opening-title" dir="ltr"><strong>RUMMIKUBE</strong><small>ORIZIS TECHNOLOGY</small></div>
-  <div class="rami-opening-actions"><button type="button" data-skip>דלג</button><button type="button" data-sound aria-pressed="false">הפעל צליל</button></div>
-  <script>
-    (function(){
-      var intro=document.getElementById('orizis-intro'),video=intro.querySelector('video');
-      var sound=intro.querySelector('[data-sound]'),dismissed=false;
-      function close(){if(dismissed)return;dismissed=true;clearTimeout(timer);video.pause();intro.remove();}
-      var timer=setTimeout(close,3500);
-      intro.querySelector('[data-skip]').addEventListener('click',close);
-      sound.addEventListener('click',function(){video.muted=!video.muted;sound.setAttribute('aria-pressed',String(!video.muted));sound.textContent=video.muted?'הפעל צליל':'השתק צליל';});
-      video.addEventListener('ended',close);
-      var reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var seen=false;
-      try{seen=sessionStorage.getItem('rummi-intro')==='1';sessionStorage.setItem('rummi-intro','1');}catch(e){}
-      if(seen || reduced){close();return;}
-      video.src='assets/video/rami-opening.mp4';video.play().catch(function(){setTimeout(close,600);});
-    })();
-  </script>
-</div>
-<!-- ═══ /ORIZIS INTRO ═══ -->
+    <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p>Connecting to the game…</p></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v194';
+        window.__APP_VER = 'v195';
         // ── עדכון-אוטומטי מלא: בלי כפתור, בלי באנר בפרונט. ──
         // בכל כניסה בודקים את הגרסה החיה (fetch עם no-store שעוקף SW תקוע);
         // אם יש חדשה — מריצים עדכון אוטומטי עם פס-התקדמות מתמלא ("מעדכן גרסה…"),
@@ -3162,6 +3141,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
            ================================================================ */
         function App() {
             const [fbReady, setFbReady] = useState(false);
+            useEffect(()=>{document.getElementById('rk-initial')?.remove();}, []);
             const [dbUser, setDbUser] = useState(null);
             const [currentView, setCurrentView] = useState('auth');
             const [tablesDB, setTablesDB] = useState([]);
@@ -3757,19 +3737,20 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 else if (activeMem.status === 'approved' && currentView === 'pending') changeView('lobby');
             }, [dbUser, activeClub, activeMem, currentView]);
 
-            if (!fbReady) return <div className="h-full w-full flex items-center justify-center text-emerald-500"><i className="fa-solid fa-circle-notch fa-spin text-4xl"></i></div>;
+            if (!fbReady) return <RackConnect/>;
 
             const inTable = ['rummy-table', 'rami-table', 'poker-table', 'durak-table', 'shesh-table', 'president-table', 'yaniv-table', 'bridge-table', 'gin-table', 'twist-table', 'ofc-table'].includes(currentView);
 
             return (
                 <div className="h-full w-full flex flex-col relative overflow-hidden">
                     {effUser && activeClub && effUser.status === 'approved' && !inTable && currentView !== 'clubs' && (
-                        <nav className="bg-slate-900/80 backdrop-blur-xl px-3 sm:px-4 py-3 z-40 shrink-0 border-b border-white/5 shadow-xl flex flex-wrap gap-y-2 justify-between items-center">
+                        <details className="rk-app-menu" key={currentView}><summary aria-label="Club menu">☰ <span>Club menu</span></summary>
+                        <nav onClick={e=>{if(e.target.closest('button,[title],.cursor-pointer'))e.currentTarget.parentElement.open=false;}} className="bg-slate-900/80 backdrop-blur-xl px-3 sm:px-4 py-3 z-40 shrink-0 border-b border-white/5 shadow-xl flex flex-wrap gap-y-2 justify-between items-center">
                             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
                                 {!NO_CLUBS && <button onClick={leaveToClubs} title="החלף קלאב" className="w-10 h-10 rounded-xl bg-slate-800/80 text-emerald-400 border border-emerald-500/30 hover:text-white hover:bg-emerald-700 transition-colors flex items-center justify-center">
                                     <i className="fa-solid fa-building-columns"></i>
                                 </button>}
-                                {([ROLES.SUPER_ADMIN, ROLES.CLUB_OWNER, ROLES.MANAGER, ROLES.AGENT].includes(effUser.role)) && (
+                                {canOpenManagement(effUser) && (
                                     <button onClick={() => changeView(currentView === 'backoffice' ? 'lobby' : 'backoffice')} className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${currentView === 'backoffice' ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-800/80 text-blue-400 border-white/5 hover:text-white'}`} title="ניהול מועדון">
                                         <i className="fa-solid fa-chart-line"></i>
                                         {pendingJoins > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-slate-900 animate-pulse" title="בקשות הצטרפות ממתינות לאישור">{pendingJoins}</span>}
@@ -3803,7 +3784,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <h1 className="logo-shine text-lg sm:text-xl font-black tracking-wide sm:tracking-wider text-transparent bg-clip-text bg-gradient-to-l from-emerald-400 via-teal-300 to-emerald-400 leading-tight">RUMMIKUBE</h1>
                                 <p className="text-[10px] text-emerald-400/90 font-black tracking-widest leading-none">🏛️ {clubSettings?.name || activeClub.name} <span className="text-slate-600">· {APP_VER.toUpperCase()}</span></p>
                             </div>
-                        </nav>
+                        </nav></details>
                     )}
 
                     {/* GOD: כפתור הצטרפות-כשחקן — שורה בולטת מתחת לניווט, נעלמת ברגע שאושר */}
@@ -3854,7 +3835,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {currentView === 'lobby' && activeClub && <LobbyView user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => changeView('rummy-table', t)} onJoinRami={(t) => changeView('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
                         {currentView === 'profile' && activeClub && <ProfileView user={effUser} showToast={showToast} />}
                         {currentView === 'leaders' && activeClub && <LeadersView user={effUser} showToast={showToast} />}
-                        {currentView === 'backoffice' && activeClub && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
+                        {currentView === 'backoffice' && activeClub && canOpenManagement(effUser) && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
                         {currentView === 'poker-create' && <PokerCreateView user={effUser} clubSettings={clubSettings} onBack={() => { setLobbyTab('poker'); changeView('lobby'); }} onCreated={() => { setLobbyTab('poker'); changeView('lobby'); showToast("שולחן פוקר נפתח!", "success"); }} />}
                         {currentView === 'rummy-table' && <RummyTable key={JSON.stringify([activeTable?.docId, effUser.uid])} tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('rummikub'); changeView('lobby'); }} showToast={showToast} />}
                         {currentView === 'rami-table' && <RamiTable tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('rami'); changeView('lobby'); }} showToast={showToast} />}
@@ -3880,31 +3861,79 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
         /* רמז אוריינטציה גלובלי: הכל לאורך חוץ מרמיקוב (הלוח המשותף) שלרוחב.
            מנסה גם לנעול אוריינטציה (עובד בעיקר באנדרואיד/מסך-מלא) ונופל לרמז. */
-        function OrientationNudge({ view }) {
-            const [dismissed, setDismissed] = useState(false);
-            const [land, setLand] = useState(false);
-            const [port, setPort] = useState(false);
-            useEffect(() => {
-                const check = () => { const w = window.innerWidth, h = window.innerHeight; setLand(w > h && h < 560); setPort(h > w && w < 560); };
-                check(); window.addEventListener('resize', check); window.addEventListener('orientationchange', check);
-                return () => { window.removeEventListener('resize', check); window.removeEventListener('orientationchange', check); };
-            }, []);
-            useEffect(() => { setDismissed(false); }, [view]);
-            const wantsLandscape = view === 'rummy-table' || view === 'rami-table';
-            useEffect(() => {
-                // רמיקוב נועל לרוחב בעצמו; בכל שאר המסכים נועלים לאורך (עובד ב-PWA)
-                if (wantsLandscape) return;
-                try { const o = window.screen && window.screen.orientation; if (o && o.lock) o.lock('portrait').catch(() => {}); } catch (e) {}
-            }, [wantsLandscape]);
-            const show = !dismissed && (wantsLandscape ? port : land);
-            if (!show) return null;
-            return ReactDOM.createPortal(
-                <div className="fixed top-0 inset-x-0 z-[400] flex items-center justify-center gap-3 px-3 py-2 bg-amber-400 text-slate-900 text-xs font-black shadow-lg" dir="rtl">
-                    <span>📱 {wantsLandscape ? 'סובב את הטלפון לרוחב לחוויה הטובה ביותר' : 'סובב את הטלפון לאורך לחוויה הטובה ביותר'}</span>
-                    <button onClick={() => setDismissed(true)} className="underline shrink-0">הבנתי</button>
-                </div>,
-                document.body
-            );
+        function RackBrand({inline=false}){
+            return <div className={'rk-brand'+(inline?' inline':'')}><img width="80" height="80" src="assets/design/screens/brand.webp" alt=""/><strong>RUMMIKUBE</strong></div>;
+        }
+        function RackCoins(){return <img className="rk-coins" src="assets/design/screens/coins.webp" width="48" height="44" alt=""/>;}
+        function RackConnect(){return <div className="rk-connection rk-ui" role="status" dir="ltr"><RackBrand/><p>Connecting to the game…</p></div>;}
+        function RackSignIn({onGoogle,onCode,busy,children}){
+            return <section className="rk-auth auth-card rk-ui" dir="ltr">
+                <div className="rk-auth-brand"><RackBrand/></div>
+                <div className="rk-auth-form">
+                    <h1>Sign in</h1><p className="rk-lead">Sign in to your account and<br/> continue to play.</p>
+                    <button type="button" className="rk-btn rk-cyan" onClick={onGoogle} disabled={busy}><img src="assets/design/screens/google.webp" width="31" height="31" alt=""/>{busy?'Connecting…':'Continue with Google'}</button>
+                    <div className="rk-divider">OR</div>
+                    {onCode && <button type="button" className="rk-btn" onClick={onCode}><i className="fa-solid fa-user" aria-hidden="true"></i>Name &amp; personal code</button>}
+                    {children}
+                </div>
+            </section>;
+        }
+        function RackHome({user,tables,avatar,version,level,onGame,onResume,children}){
+            const mine=tables.find(t=>Object.prototype.hasOwnProperty.call(t.players || {},user.uid));
+            const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
+            return <section className="rk-ui rk-home" dir="ltr">
+                <header className="rk-profile"><img className="rk-avatar" src={avatar} alt=""/><div><strong>RUMMIKUBE</strong><small>{level} · {version}</small></div></header>
+                <h1>Welcome, <bdi>{user.username || 'Player'}</bdi></h1>
+                <div className="rk-wallet rk-surface"><RackCoins/><div>Wallet<strong>{rackAmount(user.balance)}</strong><small>Play Money</small></div></div>
+                <button className="rk-btn rk-cyan rk-wide" onClick={()=>mine?onResume(mine):onGame('rami')}><span aria-hidden="true">▶</span>{mine?'Return to my table':'Browse tables'}</button>
+                <dl className="rk-facts">{[['tables','Club Tables',tables.length],['seats','Seats Taken',seats],['player-id','Player ID',user.playerId || '—']].map(([symbol,label,value])=><div key={label} className="rk-surface"><dt><img className="rk-fact-icon" src={'assets/design/screens/'+symbol+'.webp'} alt=""/>{label}</dt><dd>{value}</dd></div>)}</dl>
+                <div className="rk-switch" aria-label="Choose a game"><button onClick={()=>onGame('rami')}>Rummy</button><button onClick={()=>onGame('rummikub')}>Rummikub</button></div>{children}
+            </section>;
+        }
+        function rackAmount(value){return (Number(value)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+        function RackListHead({game,onBack,onCreate,onBots,busy}){
+            return <header className="rk-ui rk-list-head" dir="ltr"><button className="rk-back" onClick={onBack}>‹ Home</button><RackBrand inline/><h1>{game==='rami'?'Rummy':'Rummikub'} Tables</h1>
+                {onCreate && <button className="rk-btn rk-cyan rk-create" onClick={onCreate}>＋ New Table</button>}
+                {onBots && <section className="rk-bot-tables"><h2>Bot Tables</h2><div>{[['bots','Bots Only','4 Bots'],['full','3 Bots +','1 Player'],['half','2 Bots +','2 Players']].map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}><i aria-hidden="true">🤖</i>{a}<br/>{b}</button>)}</div></section>}</header>;
+        }
+        function RackTableRow({table,game,fee,mine,onJoin,onDelete}){
+            const seats=Object.keys(table.players || {}).length,cap=Number(table.maxPlayers)||4;
+            const charge=game==='rami'?(table.rakeMode==='flat'?rackAmount(table.rakeFee)+' pts fee':(table.rakePct ?? fee)+'% Fee'):rackAmount(table.stakes)+' pts per point';
+            return <div className="rk-ui rk-row" dir="ltr"><button className="rk-surface rk-table-link" onClick={onJoin}><RackCoins/><span className="rk-table-info"><span>{game==='rami'?'Closed Rummy':'Open Rummikub'}</span><strong>{rackAmount(table.minBuyIn)} <small>pts</small></strong><small>{charge}{mine?' · Your seat':table.phase==='playing'?' · Playing':''}</small></span><span className={'rk-ring'+(seats===cap?' full':'')} style={{'--occupied':Math.min(100,100*seats/cap)+'%'}} aria-label={seats+' of '+cap+' seats'}><b>{seats}/{cap}</b></span></button>
+                {onDelete && <button className="rk-remove" onClick={onDelete} aria-label="Delete table">×</button>}</div>;
+        }
+        function canOpenManagement(user){
+            return !!user && (isGodUser(user) || [ROLES.SUPER_ADMIN,ROLES.CLUB_OWNER,ROLES.MANAGER,ROLES.AGENT].includes(user.role));
+        }
+        function RackManage({god,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,settlements='/backoffice.html',onPlayers}){
+            return <section className="rk-ui rk-management" dir="ltr" id="rk-management"><RackBrand inline/><h1>Club Management</h1>
+                <nav className="rk-switch"><a href="#rk-management">Overview</a><a href="#bo-players" onClick={onPlayers}>Players</a><a href={settlements}>Settlements</a></nav>
+                <a className="rk-surface rk-settlement" href={settlements}><RackCoins/><span><strong>Settlement Center</strong><small>Weekly summary, tickets and reports.</small></span><b aria-hidden="true">›</b></a>
+                {god && <section className="rk-surface rk-admin-panel"><h2>🤖 Bot Controls</h2><div className="rk-admin-pair"><button className="rk-btn" onClick={onCreate}>＋ 20 Bots</button><span className="rk-surface">{count ?? '…'} in System</span></div>
+                    <button className="rk-btn" onClick={onRename}>✎　Rename Bots</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'Disable Bots':'Enable Bots'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>}
+                {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　Block Phone</button>}</section>;
+        }
+        function RackRotate({onContinue}){
+            return <section className="rk-ui rk-rotate" dir="ltr" role="dialog" aria-modal="true" aria-label="Rotate to Landscape"><div><RackBrand/><h1>Rotate to Landscape</h1><p>For the best playing experience, please rotate your device.</p>
+                <picture><source media="(orientation: landscape)" srcSet="assets/design/screens/rotate-wide.webp"/><img width="736" height="581" src="assets/design/screens/rotate-portrait.webp" alt="Turn your phone sideways to see the full table and both shelves."/></picture>
+                <button type="button" autoFocus className="rk-btn" onClick={onContinue}>Continue in portrait</button></div></section>;
+        }
+
+        function OrientationNudge({view}) {
+            const active = view === 'rami-table' || view === 'rummy-table';
+            const [show,setShow]=useState(false);
+            useEffect(()=>{
+                if(!active){setShow(false);return;}
+                try{window.screen.orientation?.unlock?.();}catch(e){}
+                const portrait=()=>window.innerWidth<window.innerHeight && window.innerWidth<850 &&
+                    (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+                setShow(portrait());
+                const rotated=()=>{if(!portrait())setShow(false);};
+                window.addEventListener('resize',rotated);
+                window.addEventListener('orientationchange',rotated);
+                return ()=>{window.removeEventListener('resize',rotated);window.removeEventListener('orientationchange',rotated);};
+            },[view]);
+            return active && show ? ReactDOM.createPortal(<RackRotate onContinue={()=>setShow(false)}/>,document.body):null;
         }
 
         function AuthView() {
@@ -4027,20 +4056,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } finally { setBusy(false); }
             };
             return (
-                <div className="auth-screen auth-rummi absolute inset-0 overflow-y-auto">
-                  <div className="auth-shell min-h-full w-full flex flex-col items-center justify-center p-4 relative">
-                    <div className="auth-card text-center relative z-10 w-full">
-                        <div className="auth-mark">
-                            <i className="fa-solid fa-diamond text-2xl sm:text-3xl text-white"></i>
-                        </div>
-                        <h2 className="auth-logo">RUMMIKUBE</h2>
-                        <p className="auth-kicker">המועדון שלך. השולחן שלך.</p><h1 className="auth-title">נפגשים במשחק.</h1><p className="auth-intro">היכנס לחשבון והמשך לקלאב שלך.</p>
-                        <button onClick={doLogin} disabled={busy} className="cta-sheen w-full bg-white hover:bg-slate-100 disabled:opacity-70 transition-transform hover:scale-[1.02] text-slate-900 font-black py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3">
-                            {busy ? <><i className="fa-solid fa-circle-notch animate-spin text-slate-500 text-xl"></i> מתחבר…</> : <><i className="fa-brands fa-google text-blue-500 text-xl"></i> כניסה עם Google</>}
-                        </button>
-                        <div className="my-3 flex items-center gap-3 text-slate-500 text-xs font-bold"><div className="flex-1 h-px bg-white/10"></div>או<div className="flex-1 h-px bg-white/10"></div></div>
-                        {!guestMode
-                            ? <button onClick={() => { setGuestMode(true); setLoginErr(''); }} className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-black py-3.5 rounded-2xl border border-white/10">כניסה עם שם וקוד אישי</button>
+                <div className="rk-auth-page"><RackSignIn onGoogle={doLogin} busy={busy} onCode={!guestMode?()=>{setGuestMode(true);setLoginErr('');}:null}>
+                        {!guestMode ? null
                             : (pinOnly ? (
                                 <div className="space-y-2 text-right">
                                     <p className="text-emerald-300 font-black text-sm">ברוך שובך{gName ? `, ${gName}` : ''} 👋</p>
@@ -4065,9 +4082,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {loginErr && <p role="alert" className="auth-error">{loginErr}</p>}
                         <div className="mt-4 flex justify-center"><InstallButton className="bg-slate-800/80 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5" /></div>
                         {inApp && <p className="text-amber-300/90 text-[11px] font-bold mt-4 leading-relaxed">פתחת דרך אפליקציה (וואטסאפ/פייסבוק)? לחץ על ⋮ ובחר "פתח בדפדפן" כדי להתחבר.</p>}
-                    </div>
-                    <footer className="auth-footer"><span>RUMMIKUBE · Play Money · משחקי קלאב</span><span>רמי סגור ורמיקוב</span></footer>
-                  </div>
+                    </RackSignIn>
                 </div>
             );
         }
@@ -5098,13 +5113,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
            לובי - טאבים לרמיקוב ולפוקר
            ================================================================ */
         function LobbyView({ user, tables, tournaments, clubSettings, tab, setTab, onJoinRummy, onJoinRami, onJoinPoker, onJoinDurak, onJoinShesh, onJoinPres, onJoinYaniv, onJoinBridge, onJoinGin, onJoinTwist, onJoinOfc, onCreatePoker, showToast }) {
+            const [browsing,setBrowsing] = useState(!RUMMY_ONLY);
             const [showCreateRummy, setShowCreateRummy] = useState(false);
             const [rtab, setRtab] = useState('all'); // סינון רשימת שולחנות הרמיקוב לפי גודל
             const [ratab, setRatab] = useState('all'); // סינון שולחנות הרמי לפי גודל
             const [showCreateRami, setShowCreateRami] = useState(false);
             const [botTblBusy, setBotTblBusy] = useState(false);
             const openBotTable = async (kind) => {
-                if (botTblBusy) return; setBotTblBusy(true);
+                if (botTblBusy || !isGodUser(user)) return; setBotTblBusy(true);
                 try {
                     const bi = Math.max(1, round2(Number(ramiOpts.buyIn) || 100));
                     await window.fb.httpsCallable(window.fb.functions, 'ramiOpenBotTable')({ kind, buyIn: bi });
@@ -5335,38 +5351,20 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return (
                     <div className="flex -space-x-2 items-center h-8">
                         {arr.length > 0 ? arr.slice(0,6).map(([uid, p], i) => (
-                            <img key={i} src={avatarUrl({ ...p, uid })} title={p.username || p.name} className={`w-8 h-8 rounded-full border-2 border-slate-900 bg-slate-700 ${p.isBot || uid.startsWith('bot_') ? 'ring-1 ring-purple-500' : ''}`} />
+                            <img key={i} src={avatarUrl({ ...p, uid })} title={p.username || p.name} className={`w-8 h-8 rounded-full border-2 border-slate-900 bg-slate-700 ${isGodUser(user) && (p.isBot || uid.startsWith('bot_')) ? 'ring-1 ring-purple-500' : ''}`} />
                         )) : <span className="text-xs text-slate-500 font-bold">השולחן ריק</span>}
                         {arr.length > 6 && <span className="text-[10px] text-slate-400 font-bold pr-3">+{arr.length-6}</span>}
                     </div>
                 );
             };
 
+            const chooseGame = game => {setTab(game);setBrowsing(true);};
             return (
-                <div style={{overflowX:"hidden"}} className="club-lobby scrollable-content aurora-bg p-4 sm:p-6">
-                    <div className="max-w-6xl mx-auto animate-fade-in relative z-10">
-                        {window.ClubUI && <window.ClubUI.LobbyOverview user={user} brand="RUMMIKUBE" tables={[...ramiTables,...rummyTables]} onResume={t=>t.type==='rami'?onJoinRami(t):onJoinRummy(t)} />}
-
-                        <div className="glass-panel rounded-3xl p-5 sm:p-6 mb-6 flex items-center justify-between flex-wrap gap-4">
-                            <div className="flex items-center gap-4">
-                                <img src={avatarUrl(user)} className="w-14 h-14 rounded-full border border-white/10 bg-slate-800" />
-                                <div>
-                                    <div className="text-lg font-black text-white">היי, {user.username} 👋</div>
-                                    <div className="text-xs text-slate-400 font-bold">מוכן לסיבוב?</div>
-                                </div>
-                            </div>
-                            {bonusEnabled && (
-                                <BonusButton emoji="🎫" label="גירוד שבועי" readyText="גרד! ✨" lastAt={user.lastScratchAt} hours={SCR_HOURS} onClick={() => { setScrOpen(true); setScr(null); }} />
-                            )}
-                            {bonusEnabled && (
-                                <BonusButton emoji="🎁" label="בונוס יומי" readyText="סובב! 🎰" lastAt={user.lastBonusAt} hours={22} onClick={() => { setBonusOpen(true); setBonusSpin(null); }} />
-                            )}
-                            <div className="bg-gradient-to-l from-emerald-600/20 to-transparent border border-emerald-500/30 rounded-2xl px-5 py-3 text-left">
-                                <div className="text-[10px] text-emerald-300 font-bold uppercase tracking-widest">הארנק שלי</div>
-                                <div className="text-2xl font-black text-white" dir="ltr"><Coin amount={user.balance} /></div>
-                            </div>
-                        </div>
-
+                <div className="rk-page scrollable-content">
+                    <div className={browsing?"rk-list-body rk-directory":"rk-list-body rk-dashboard"}>
+                        {!browsing && <RackHome user={user} avatar={avatarUrl(user)} version={APP_VER.toUpperCase()} level={'Level '+playerLevel(user.stats,user.joinedAt).level} tables={[...ramiTables,...rummyTables]} onResume={t=>t.type==='rami'?onJoinRami(t):onJoinRummy(t)} onGame={chooseGame}>
+                            {bonusEnabled && <div className="flex justify-center gap-2"><BonusButton emoji="🎫" label="Weekly scratch" readyText="Scratch" lastAt={user.lastScratchAt} hours={SCR_HOURS} onClick={()=>{setScrOpen(true);setScr(null);}}/><BonusButton emoji="🎁" label="Daily bonus" readyText="Spin" lastAt={user.lastBonusAt} hours={22} onClick={()=>{setBonusOpen(true);setBonusSpin(null);}}/></div>}
+                        </RackHome>}
                         {!RUMMY_ONLY && (<div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3 mb-8 w-full">
                             {[
                                 { id: 'rummikub', label: 'רמיקוב', icon: 'fa-border-all', c: 'emerald', n: rummyTables.length },
@@ -5810,25 +5808,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         )}
 
                         {/* מתג בין המשחקים החיים: רמיקוב / רמי */}
-                        {RUMMY_ONLY && ['rummikub', 'rami'].includes(tab) && GAMES.filter(g => g.live).length > 1 && (
-                            <div className="flex gap-2 mb-5 justify-center">
-                                {GAMES.filter(g => g.live).map(g => (
-                                    <button key={g.id} onClick={() => setTab(g.id)} className={`px-7 py-2.5 rounded-xl font-black text-sm transition ${tab === g.id ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_6px_20px_rgba(6,182,212,0.35)]' : 'bg-slate-800/70 text-slate-300 border border-white/10 hover:text-white'}`}>{g.label}</button>
-                                ))}
-                            </div>
-                        )}
-
-                        {tab === 'rummikub' && (
+                        {browsing && tab === 'rummikub' && (
                             <div className="animate-fade-in">
-                                <div className="flex justify-between items-center mb-5">
-                                    <h2 className="text-xl font-black text-white">שולחנות רמיקוב</h2>
-                                    {canManageGame(user, 'rummikub') && (
-                                        <button onClick={()=>setShowCreateRummy(!showCreateRummy)} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-5 py-2.5 rounded-xl font-bold shadow-[0_6px_20px_rgba(6,182,212,0.3)] text-sm">
-                                            <i className="fa-solid fa-plus ml-2"></i>שולחן חדש
-                                        </button>
-                                    )}
-                                </div>
-
+                                <RackListHead game="rummikub" onBack={()=>setBrowsing(false)} onCreate={canManageGame(user,'rummikub')?()=>setShowCreateRummy(v=>!v):null}/>
                                 {showCreateRummy && (
                                     <div className="glass-panel p-6 rounded-2xl mb-6 border border-emerald-500/30 animate-pop-in">
                                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
@@ -5863,7 +5845,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <>
                                     {rummyTables.length > 0 && (
                                         <div className="tbl-toolbar">
-                                            <button onClick={() => setRtab('all')} className={`vtab ${rtab === 'all' ? 'active' : ''}`}>הכל<span className="vtab-count">{rummyTables.length}</span></button>
+                                            <button onClick={() => setRtab('all')} className={`vtab ${rtab === 'all' ? 'active' : ''}`}>All<span className="vtab-count">{rummyTables.length}</span></button>
                                             {sizes.map(sz => {
                                                 const n = rummyTables.filter(t => Number(t.maxPlayers) === sz).length;
                                                 const col = sizeColor[sz] || '#2dd4bf';
@@ -5872,42 +5854,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                                     <button key={sz} onClick={() => setRtab(sz)} className={`vtab ${on ? 'active' : ''}`}
                                                         style={{ color: col, borderBottomColor: on ? col : 'transparent' }}>
                                                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: col, marginInlineEnd: 6, verticalAlign: 'middle' }}></span>
-                                                        {sz} שחקנים{n > 0 && <span className="vtab-count" style={{ background: col + '22', color: col }}>{n}</span>}
+                                                        {sz} seats{n > 0 && <span className="vtab-count" style={{ background: col + '22', color: col }}>{n}</span>}
                                                     </button>
                                                 );
                                             })}
                                         </div>
                                     )}
-                                    <div className="tbl-list">
-                                        {shown.map((t, ri) => {
-                                            const seated = Object.keys(t.players || {}).length;
-                                            const cap = Number(t.maxPlayers) || 4;
-                                            const mine = t.players && t.players[user.uid];
-                                            const playing = t.phase === 'playing';
-                                            const col = sizeColor[cap] || '#2dd4bf';
-                                            return (
-                                                <div key={t.docId} className="tbl-row rk-rise" style={{ '--spineC': col, animationDelay: Math.min(ri, 8) * 45 + 'ms' }} onClick={() => onJoinRummy(t)}>
-                                                    <div className="tbl-spine">רמי</div>
-                                                    <div className="tbl-seats">
-                                                        <svg className="tbl-ring" viewBox="0 0 44 44">
-                                                            <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="3.5" />
-                                                            <circle cx="22" cy="22" r="19" fill="none" stroke={seated > 0 ? col : 'rgba(148,163,184,0.28)'} strokeWidth="3.5" strokeDasharray={`${119 * seated / cap} 119`} strokeLinecap="round" transform="rotate(-90 22 22)" />
-                                                        </svg>
-                                                        <span dir="ltr">{seated}<span className="seat-cap">/{cap}</span></span>
-                                                    </div>
-                                                    <div className="tbl-main">
-                                                        <div className="tbl-name">רמיקוב{mine && <span className="tbl-me">אתה יושב</span>}</div>
-                                                        <div className="tbl-stakes" dir="rtl">כניסה {formatMoney(t.minBuyIn)} נק׳</div>
-                                                        <div className="tbl-sub" dir="rtl">כל נקודה = {formatMoney(t.stakes)} נק׳ {playing ? <span className="tbl-live">· <span className="tbl-live-dot"></span>במשחק</span> : '· ממתין לשחקנים'}</div>
-                                                    </div>
-                                                    <i className="fa-solid fa-coins tbl-coins"></i>
-                                                    {canManageGame(user, 'rummikub') && (
-                                                        <button onClick={(e) => handleDelete(e, t)} className="tbl-del"><i className="fa-solid fa-trash"></i></button>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                        {rummyTables.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">אין שולחנות רמיקוב פתוחים.</div>}
+                                    <div className="tbl-list rk-table-grid">
+                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rummikub" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRummy(t)} onDelete={canManageGame(user,'rummikub')?e=>handleDelete(e,t):null}/>)}
+                                        {rummyTables.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">No Rummikub tables are open.</div>}
                                     </div>
                                     </>
                                     );
@@ -5917,29 +5872,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             </div>
                         )}
 
-                        {tab === 'rami' && (
+                        {browsing && tab === 'rami' && (
                             <div className="animate-fade-in">
-                                <div className="flex justify-between items-center mb-2">
-                                    <h2 className="text-xl font-black text-white">שולחנות רמי <span className="text-[11px] font-bold text-slate-500">· יד סגורה</span></h2>
-                                    {canManageGame(user, 'rami') && (
-                                        <button onClick={() => setShowCreateRami(!showCreateRami)} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-5 py-2.5 rounded-xl font-bold shadow-[0_6px_20px_rgba(6,182,212,0.3)] text-sm">
-                                            <i className="fa-solid fa-plus ml-2"></i>שולחן חדש
-                                        </button>
-                                    )}
-                                </div>
-                                <p className="text-slate-400 text-xs font-bold mb-3">בונים יד פרטית של 14, מושכים מהקופה או מהזרוק, ויורדים כשכל היד מסודרת.</p>
-
-                                {(isGodUser(user)) && (
-                                    <div className="mb-5 p-3 rounded-2xl bg-purple-950/25 border border-purple-500/30">
-                                        <div className="text-[11px] font-black text-purple-300 mb-2"><i className="fa-solid fa-robot ml-1"></i> שולחנות בוטים · לפי סכום-המשחק שבחרת למעלה (רק אתה רואה)</div>
-                                        <div className="grid grid-cols-3 gap-2">
-                                            <button onClick={() => openBotTable('bots')} disabled={botTblBusy} className="flex flex-col items-center justify-center gap-0.5 py-2.5 rounded-xl bg-purple-700/80 hover:bg-purple-600 disabled:opacity-40 text-white font-black text-xs border border-purple-400/40"><span className="text-lg">🤖</span>שולחן בוטים<span className="text-[9px] font-bold text-purple-200/80">4 בוטים · רץ לבד</span></button>
-                                            <button onClick={() => openBotTable('full')} disabled={botTblBusy} className="flex flex-col items-center justify-center gap-0.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-black text-xs border border-white/10"><span className="text-lg">👥</span>שולחן מלא<span className="text-[9px] font-bold text-slate-400">3 בוטים + שחקן</span></button>
-                                            <button onClick={() => openBotTable('half')} disabled={botTblBusy} className="flex flex-col items-center justify-center gap-0.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-black text-xs border border-white/10"><span className="text-lg">👤</span>שולחן חצי<span className="text-[9px] font-bold text-slate-400">2 בוטים + 2</span></button>
-                                        </div>
-                                    </div>
-                                )}
-
+                                <RackListHead game="rami" onBack={()=>setBrowsing(false)} onCreate={canManageGame(user,'rami')?()=>setShowCreateRami(v=>!v):null} onBots={isGodUser(user)?openBotTable:null} busy={botTblBusy}/>
                                 {showCreateRami && (() => {
                                     const buyIn = Math.max(0, round2(Number(ramiOpts.buyIn) || 0));
                                     const fee = Math.max(0, round2(Number(ramiOpts.rakeFee) || 0));
@@ -6031,7 +5966,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <>
                                     {ramiTables.length > 0 && (
                                         <div className="tbl-toolbar">
-                                            <button onClick={() => setRatab('all')} className={`vtab ${ratab === 'all' ? 'active' : ''}`}>הכל<span className="vtab-count">{ramiTables.length}</span></button>
+                                            <button onClick={() => setRatab('all')} className={`vtab ${ratab === 'all' ? 'active' : ''}`}>All<span className="vtab-count">{ramiTables.length}</span></button>
                                             {sizes.map(sz => {
                                                 const n = ramiTables.filter(t => Number(t.maxPlayers) === sz).length;
                                                 const col = sizeColor[sz] || '#2dd4bf';
@@ -6039,43 +5974,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                                 return (
                                                     <button key={sz} onClick={() => setRatab(sz)} className={`vtab ${on ? 'active' : ''}`} style={{ color: col, borderBottomColor: on ? col : 'transparent' }}>
                                                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: col, marginInlineEnd: 6, verticalAlign: 'middle' }}></span>
-                                                        {sz} שחקנים{n > 0 && <span className="vtab-count" style={{ background: col + '22', color: col }}>{n}</span>}
+                                                        {sz} seats{n > 0 && <span className="vtab-count" style={{ background: col + '22', color: col }}>{n}</span>}
                                                     </button>
                                                 );
                                             })}
                                         </div>
                                     )}
-                                    <div className="tbl-list">
-                                        {shown.map((t, ri) => {
-                                            const seated = Object.keys(t.players || {}).length;
-                                            const cap = Number(t.maxPlayers) || 4;
-                                            const mine = t.players && t.players[user.uid];
-                                            const playing = t.phase === 'playing';
-                                            const col = sizeColor[cap] || '#2dd4bf';
-                                            const rakeTxt = t.rakeMode === 'flat' ? `+ ${formatMoney(t.rakeFee)} עמלה` : `עמלה ${t.rakePct != null ? t.rakePct : (clubSettings?.rakePct ?? DEFAULT_RAKE_PCT)}%`;
-                                            return (
-                                                <div key={t.docId} className="tbl-row rk-rise" style={{ '--spineC': col, animationDelay: Math.min(ri, 8) * 45 + 'ms' }} onClick={() => onJoinRami(t)}>
-                                                    <div className="tbl-spine">רמי</div>
-                                                    <div className="tbl-seats">
-                                                        <svg className="tbl-ring" viewBox="0 0 44 44">
-                                                            <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="3.5" />
-                                                            <circle cx="22" cy="22" r="19" fill="none" stroke={seated > 0 ? col : 'rgba(148,163,184,0.28)'} strokeWidth="3.5" strokeDasharray={`${119 * seated / cap} 119`} strokeLinecap="round" transform="rotate(-90 22 22)" />
-                                                        </svg>
-                                                        <span dir="ltr">{seated}<span className="seat-cap">/{cap}</span></span>
-                                                    </div>
-                                                    <div className="tbl-main">
-                                                        <div className="tbl-name">רמי סגור{mine && <span className="tbl-me">אתה יושב</span>}</div>
-                                                        <div className="tbl-stakes" dir="rtl">כניסה {formatMoney(t.minBuyIn)} נק׳</div>
-                                                        <div className="tbl-sub" dir="rtl">המפסיד מפסיד {formatMoney(t.minBuyIn)} נק׳ · {rakeTxt} {playing ? <span className="tbl-live">· <span className="tbl-live-dot"></span>במשחק</span> : '· ממתין'}</div>
-                                                    </div>
-                                                    <i className="fa-solid fa-coins tbl-coins"></i>
-                                                    {canManageGame(user, 'rami') && (
-                                                        <button onClick={(e) => handleDelete(e, t)} className="tbl-del"><i className="fa-solid fa-trash"></i></button>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                        {ramiTables.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">אין שולחנות רמי פתוחים.</div>}
+                                    <div className="tbl-list rk-table-grid">
+                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rami" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRami(t)} onDelete={canManageGame(user,'rami')?e=>handleDelete(e,t):null}/>)}
+                                        {ramiTables.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">No Rummy tables are open.</div>}
                                     </div>
                                     </>
                                     );
@@ -6598,7 +6505,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
         function BackofficeView({ user, clubSettings, showToast }) {
             const [usersList, setUsersList] = useState([]);
-            const [botsList, setBotsList] = useState([]);
+            const god = isGodUser(user);
+            const [botTotal,setBotTotal] = useState(null);
             const [bcText, setBcText] = useState('');
             const [bwDraft, setBwDraft] = useState(null);
             const bwCur = bwDraft || {
@@ -6689,12 +6597,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const unsub = window.fb.onSnapshot(memQ, (snap) => {
                     setUsersList(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
                 });
-                const botQ2 = window.fb.query(window.fb.collection(window.fb.db, "users"), window.fb.where("isBot", "==", true));
-                const unsubB = window.fb.onSnapshot(botQ2, (snap) => {
-                    setBotsList(snap.docs.map(doc => ({ id: doc.id, uid: doc.id, ...doc.data() })));
-                });
-                return () => { unsub(); unsubB(); };
-            }, []);
+                return unsub;
+            }, [user.uid, CLUB_ID]);
+
+            useEffect(()=>{
+                if(!god)return;
+                const keyed=user.uid;
+                const q=window.fb.query(window.fb.collection(window.fb.db,'users'),window.fb.where('isBot','==',true));
+                return window.fb.onSnapshot(q,snap=>setBotTotal({uid:keyed,total:snap.size ?? snap.docs.length}),()=>setBotTotal(null));
+            },[god,user.uid]);
 
             const isOwner = [ROLES.SUPER_ADMIN, ROLES.CLUB_OWNER].includes(user.role);
 
@@ -6804,6 +6715,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
 
             const handleCreateBots = async () => {
+                if (!isGodUser(user)) return;
                 try {
                     showToast("מייצר בוטים...", "info");
                     // שמות אנושיים בלי כפילויות - כולל מול הבוטים שכבר קיימים
@@ -6822,6 +6734,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
             // שם חדש לכל הבוטים הקיימים - users וגם memberships, אותו שם לאותו בוט
             const handleRenameBots = async () => {
+                if (!isGodUser(user)) return;
                 if (!window.confirm("לתת שמות חדשים לכל הבוטים?")) return;
                 try {
                     showToast("משנה שמות...", "info");
@@ -6846,6 +6759,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch (e) { showToast("שגיאה בשינוי שמות", "error"); }
             };
             const handleDeleteBots = async () => {
+                if (!isGodUser(user)) return;
                 if(!window.confirm("למחוק את כל הבוטים?")) return;
                 try {
                     const botQ = window.fb.query(window.fb.collection(window.fb.db, "users"), window.fb.where("isBot", "==", true));
@@ -6855,6 +6769,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch(e) { showToast("שגיאה במחיקת בוטים", "error"); }
             };
             const handleToggleBots = async () => {
+                if (!isGodUser(user)) return;
                 const now = !(clubSettings?.botsActive === false); // currently active?
                 try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID), { botsActive: !now }); showToast(!now ? "הבוטים הופעלו" : "הבוטים הושבתו (עדיין קיימים)", "info"); }
                 catch(e) { showToast("שגיאה", "error"); }
@@ -6971,34 +6886,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // הערה: הבוטים ממומנים ע"י בעל-הקלאב (הבית), אז אין יותר "קופת בוטים" נפרדת.
 
             return (
-                <div style={{overflowX:"hidden"}} className="club-admin scrollable-content p-4 sm:p-6">
+                <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
-                        <nav className="club-admin-nav" aria-label="ניווט ניהול"><a href="#bo-overview">תמונת מצב</a><a href="#bo-players">כרטיסי שחקנים</a><a href="/backoffice.html">התחשבנות וסוכנים</a></nav>
-                        <a href="/backoffice.html" className="accounting-entry"><span><strong>מרכז ההתחשבנות החדש</strong><small>סיכום שבועי, כרטיסי שחקנים ופירוט סוכנים</small></span><span>פתח התחשבנות <i className="fa-solid fa-arrow-left" aria-hidden="true"></i></span></a>
-                        <div className="relative overflow-hidden rounded-3xl mb-6 border border-emerald-500/20 bg-gradient-to-l from-emerald-600/15 via-slate-900/50 to-transparent p-5 sm:p-6">
-                            <div className="absolute -left-8 -top-10 w-40 h-40 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
-                            <div className="flex items-center justify-between flex-wrap gap-3 relative">
-                                <div className="flex items-center gap-3">
-                                    <span className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0"><i className="fa-solid fa-shield-halved text-emerald-400 text-xl"></i></span>
-                                    <div>
-                                        <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">ניהול מועדון</h2>
-                                        <p className="text-sm text-slate-400 font-bold">{(window.__club || {}).name ? (window.__club.name + ' · ') : ''}יתרות · תפקידים · הגדרות · בוטים</p>
-                                    </div>
-                                </div>
-                                {user.role === ROLES.SUPER_ADMIN && (
-                                    <div className="flex gap-2 flex-wrap items-center">
-                                        <button onClick={handleCreateBots} className="bg-gradient-to-b from-purple-500 to-purple-800 hover:from-purple-400 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-lg"><i className="fa-solid fa-robot ml-2"></i>20 בוטים</button>
-                                        <button onClick={handleRenameBots} className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-4 py-2.5 rounded-xl text-sm font-bold border border-white/10"><i className="fa-solid fa-signature ml-2"></i>שמות חדשים לבוטים</button>
-                                        <button onClick={handleToggleBots} className="bg-gradient-to-b from-slate-600 to-slate-800 hover:from-slate-500 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-lg">{clubSettings?.botsActive !== false ? '⛔ השבת בוטים' : '✅ הפעל בוטים'}</button>
-                                        <span className="text-purple-300 text-xs font-black bg-purple-500/10 border border-purple-500/40 px-3 py-2 rounded-xl self-center">🤖 {botsList.length} בוטים במערכת</span>
-                                        <button onClick={handleDeleteBots} className="bg-slate-800/80 hover:bg-rose-900/80 border border-white/10 text-slate-300 hover:text-white px-4 py-2.5 rounded-xl text-sm font-bold"><i className="fa-solid fa-trash"></i></button>
-                                        <button onClick={blockPhoneDirect} className="bg-gradient-to-b from-rose-600 to-rose-800 hover:from-rose-500 text-white px-4 py-2.5 rounded-xl text-sm font-black shadow-lg"><i className="fa-solid fa-ban ml-2"></i>חסום טלפון</button>
-                                        {(() => { const dg = Object.values(phoneGroups).filter(g => g.length >= 2).length; return dg > 0 ? (
-                                            <button onClick={doMergeAllDups} disabled={mergeAllBusy} className="bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 disabled:opacity-60 text-white px-4 py-2.5 rounded-xl text-sm font-black shadow-lg"><i className="fa-solid fa-object-group ml-2"></i>{mergeAllBusy ? 'ממזג…' : `מזג ${dg} כפילויות טלפון`}</button>
-                                        ) : null; })()}
-                                    </div>
-                                )}
-                            </div>
+                        <RackManage god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
+                        <div className="flex gap-2 flex-wrap mb-3">
+                            {god && <button className="text-xs text-slate-400" onClick={handleDeleteBots}>Delete bots</button>}
+                            {user.role===ROLES.SUPER_ADMIN && Object.values(phoneGroups).some(g=>g.length>=2) && <button onClick={doMergeAllDups} disabled={mergeAllBusy}>Merge duplicate phone records</button>}
                         </div>
 
                         <div id="bo-overview" className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -7017,21 +6910,21 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {(isOwner || isGodUser(user)) && (
                             <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 mb-6">
                                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                                    <div className="font-black text-amber-200 text-sm flex items-center gap-2"><i className="fa-solid fa-chart-pie"></i> רייק אמיתי (בלי בוטים)</div>
+                                    <div className="font-black text-amber-200 text-sm flex items-center gap-2"><i className="fa-solid fa-chart-pie"></i> רייק המועדון</div>
                                     <button onClick={() => loadClubStats(false)} disabled={clubStatsBusy} className="text-xs font-black bg-amber-600/80 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded-xl">{clubStatsBusy ? 'מחשב…' : 'חשב עכשיו'}</button>
                                 </div>
                                 {clubStats && (
                                     <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
                                         <div className="bg-slate-950/50 rounded-xl p-3 border border-white/5">
-                                            <div className="text-[10px] text-slate-400 font-bold mb-1">רייק אמיתי (ממשחקי-אדם)</div>
+                                            <div className="text-[10px] text-slate-400 font-bold mb-1">רייק ממשחקים</div>
                                             <div className="text-emerald-300 font-black text-lg" dir="ltr">{formatMoney(clubStats.realRake || 0)} נק׳</div>
                                             <div className="text-[9px] text-slate-500 font-bold mt-0.5">{clubStats.ratedGames || 0} משחקים</div>
                                         </div>
-                                        <div className="bg-slate-950/50 rounded-xl p-3 border border-white/5">
+                                        {god && <div className="bg-slate-950/50 rounded-xl p-3 border border-white/5">
                                             <div className="text-[10px] text-slate-400 font-bold mb-1">בוטים מול אנושיים</div>
                                             <div className={`font-black text-lg ${(clubStats.botVsHuman || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} dir="ltr">{(clubStats.botVsHuman || 0) > 0 ? '+' : ''}{formatMoney(clubStats.botVsHuman || 0)} נק׳</div>
                                             <div className="text-[9px] text-slate-500 font-bold mt-0.5">{(clubStats.botVsHuman || 0) >= 0 ? 'הבית הרוויח מהשחקנים' : 'הבית שילם לשחקנים'}</div>
-                                        </div>
+                                        </div>}
                                         <div className="bg-slate-950/50 rounded-xl p-3 border border-white/5">
                                             <div className="text-[10px] text-slate-400 font-bold mb-1">מונה-רווח שמור (מנופח)</div>
                                             <div className="text-slate-300 font-black text-lg" dir="ltr">{formatMoney(clubStats.clubProfitsStored || 0)} נק׳</div>
@@ -7531,32 +7424,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const fnErr = (e) => (e && e.message && !/internal|deadline|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה, נסה שוב";
             const liveRef = useRef(null);
             useEffect(() => { liveRef.current = tableState; }, [tableState]);
-            // Rummy plays best in landscape. On platforms that allow it (installed PWA / Android),
-            // lock to landscape on entering the table; unlock on leave. (iOS Safari can't lock —
-            // there the rotate prompt below asks the player to turn the device.)
-            const [needRotate, setNeedRotate] = useState(false);
-            useEffect(() => {
-                let locked = false;
-                // רק בשולחן הרמיקוב: ניסיון עדין לנעול לרוחב (עובד ב-PWA/מסך-מלא).
-                // בלי בקשת מסך-מלא על כל מגע — זה מה שסובב את המסך בטעות בכל לחיצה.
-                try {
-                    const so = window.screen && window.screen.orientation;
-                    if (so && so.lock) { so.lock('landscape').then(() => { locked = true; }).catch(() => {}); }
-                } catch (e) {}
-                const check = () => {
-                    const portrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
-                    setNeedRotate(!!portrait && Math.min(window.innerWidth, window.innerHeight) < 820);
-                };
-                check();
-                window.addEventListener('resize', check);
-                window.addEventListener('orientationchange', check);
-                return () => {
-                    window.removeEventListener('resize', check);
-                    window.removeEventListener('orientationchange', check);
-                    try { const so = window.screen && window.screen.orientation; if (locked && so && so.unlock) so.unlock(); } catch (e) {}
-                };
-            }, []);
-
             const isGod = isGodUser(user);
             const me = tableState?.players?.[user.uid];
             const hasDropped = !!me?.hasDropped;
@@ -8706,15 +8573,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return (
                 <div className="tile-game rummikub-game h-full w-full flex flex-col sm:flex-row bg-slate-950 font-sans overflow-hidden select-none" dir="rtl" style={skinStyle}>
                     <GameSoundControls />
-
-                    {needRotate && (
-                        <div className="fixed inset-0 z-[300] bg-slate-950/95 backdrop-blur-md flex flex-col items-center justify-center gap-5 p-6 text-center" onClick={() => setNeedRotate(false)}>
-                            <div className="text-6xl" style={{ animation: 'rotateHint 2s ease-in-out infinite' }}>📱</div>
-                            <div className="text-emerald-300 text-2xl font-black">סובב את המכשיר לרוחב</div>
-                            <p className="text-slate-400 text-sm font-bold max-w-xs leading-relaxed">רמיקוב משוחק לרוחב — כך תקבל לוח רחב ומרווח עם כל האבנים בשורה אחת.</p>
-                            <button onClick={(e) => { e.stopPropagation(); setNeedRotate(false); }} className="mt-2 text-slate-500 hover:text-white underline text-xs font-bold">המשך בפורטרייט בכל זאת</button>
-                        </div>
-                    )}
 
                     {tableState.phase === 'waiting' && (
                         <div className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
