@@ -1085,8 +1085,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <!-- ═══ /ORIZIS INTRO ═══ -->
     <div id="root" class="h-full w-full"></div>
     <script>
-        // גרסת האפליקציה — מקור-אמת יחיד (משותף עם חותמת-הגרסה שמוצגת במסך)
-        window.__APP_VER = 'v188';
+        // Keep the displayed release in sync with the small update marker in version.txt.
+        window.__APP_VER = 'v194';
         // ── עדכון-אוטומטי מלא: בלי כפתור, בלי באנר בפרונט. ──
         // בכל כניסה בודקים את הגרסה החיה (fetch עם no-store שעוקף SW תקוע);
         // אם יש חדשה — מריצים עדכון אוטומטי עם פס-התקדמות מתמלא ("מעדכן גרסה…"),
@@ -1113,23 +1113,24 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
                     setTimeout(function () { try { window.location.reload(); } catch (e) { window.location.href = window.location.pathname + '?_r=' + Date.now(); } }, 420);
                 })();
             }
+            var checkingVersion = false;
             async function pollVer() {
-                if (busy) return;
+                if (busy || checkingVersion || document.hidden || window.__inLiveGame) return;
+                checkingVersion = true;
                 try {
-                    var res = await fetch('./?_v=' + Date.now(), { cache: 'no-store' });
+                    var res = await fetch('./version.txt', { cache: 'no-store' });
                     if (!res || !res.ok) return;
-                    var txt = await res.text();
-                    var m = txt.match(/__APP_VER\s*=\s*'(v\d+)'/);
-                    if (!m || m[1] === window.__APP_VER) return;
+                    var version = (await res.text()).trim();
+                    if (!/^v\d+$/.test(version) || version === window.__APP_VER) return;
                     // אף פעם לא מעדכנים באמצע משחק חי — מחכים שהיד/המשחק יסתיים.
                     // (הבדיקה חוזרת כל 2 דק' וכשחוזרים לאפליקציה, אז ברגע שהמשחק נגמר זה יעדכן.)
-                    if (window.__inLiveGame) return;
+                    if (document.hidden || window.__inLiveGame) return;
                     // הגנה מלולאה: לא מנסים שוב את אותה גרסת-יעד בטעינה שכבר ניסתה אותה
                     var tried; try { tried = sessionStorage.getItem('rk-upd-try'); } catch (e) {}
-                    if (tried === m[1]) return;
-                    try { sessionStorage.setItem('rk-upd-try', m[1]); } catch (e) {}
+                    if (tried === version) return;
+                    try { sessionStorage.setItem('rk-upd-try', version); } catch (e) {}
                     runUpdate();
-                } catch (e) {}
+                } catch (e) {} finally { checkingVersion = false; }
             }
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function () {
@@ -4042,7 +4043,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {currentView === 'leaders' && activeClub && <LeadersView user={effUser} showToast={showToast} />}
                         {currentView === 'backoffice' && activeClub && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
                         {currentView === 'poker-create' && <PokerCreateView user={effUser} clubSettings={clubSettings} onBack={() => { setLobbyTab('poker'); changeView('lobby'); }} onCreated={() => { setLobbyTab('poker'); changeView('lobby'); showToast("שולחן פוקר נפתח!", "success"); }} />}
-                        {currentView === 'rummy-table' && <RummyTable tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('rummikub'); changeView('lobby'); }} showToast={showToast} />}
+                        {currentView === 'rummy-table' && <RummyTable key={JSON.stringify([activeTable?.docId, effUser.uid])} tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('rummikub'); changeView('lobby'); }} showToast={showToast} />}
                         {currentView === 'rami-table' && <RamiTable tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('rami'); changeView('lobby'); }} showToast={showToast} />}
                         {currentView === 'poker-table' && <PokerTable tableDocId={activeTable?.docId} user={effUser} onLeave={() => { setLobbyTab('poker'); changeView('lobby'); }} showToast={showToast} />}
                         {currentView === 'durak-table' && <DurakTable tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { setLobbyTab('durak'); changeView('lobby'); }} showToast={showToast} />}
@@ -7761,6 +7762,17 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const unsub = window.fb.onSnapshot(ref, d => setPrivHand(d.exists() ? ((d.data().cards) || []) : []), () => {});
                 return () => unsub();
             }, [tableDocId, user.uid, tableState && tableState.srvAuth]);
+            const playingAtTable = !!me && tableState?.phase === 'playing';
+            useEffect(() => {
+                window.__inLiveGame = playingAtTable;
+                return () => { window.__inLiveGame = false; };
+            }, [playingAtTable]);
+
+            const publicRack = me?.cards || [];
+            const needsPrivateRack = playingAtTable && srvAuth && !publicRack.length;
+            const handPending = needsPrivateRack && (privHand === null ||
+                (Number.isInteger(me.handCount) && privHand.filter(Boolean).length !== me.handCount));
+            const draggingOnPrivateTurn = needsPrivateRack && tableState.currentTurn === user.uid && !!dragData;
             // רנטגן-GOD: קורא את כל המגשים הפרטיים לפיקוח (מורשה בחוקים ל-GOD).
             const [godHands, setGodHands] = useState({});
             useEffect(() => {
@@ -8147,14 +8159,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 // פעם אחת בתחילת התור, מדלגים על איפוס הלוח/מגש עד שהתור מתקדם. כשלא-תורך —
                 // מסנכרנים כרגיל (רואים את מהלכי היריבים).
                 const myTurnNow = tableState.currentTurn === user.uid && tableState.phase === 'playing';
-                const alreadySyncedMyTurn = myTurnNow && startTurnRef.current === tableState.turnStartedAt;
-                if (!dragDataRef.current && !alreadySyncedMyTurn) {
+                const dbCards = srvAuth && !publicRack.length ? (privHand || []) : publicRack;
+                // A new authoritative hand can arrive after a turn snapshot. Keep local
+                // rearrangements until either the turn or the server's tile IDs change.
+                const turnKey = myTurnNow && needsPrivateRack
+                    ? JSON.stringify([tableState.turnStartedAt, dbCards.filter(Boolean).map(t => t.id).sort()])
+                    : tableState.turnStartedAt;
+                const alreadySyncedMyTurn = myTurnNow && startTurnRef.current === turnKey;
+                if (!dragDataRef.current && !alreadySyncedMyTurn && !handPending) {
                     const rawBoard = tableState.board || [];
                     setBoard(rawBoard);
-                    // srvAuth: המגש שלי מגיע מ-priv (פרטי). בסיום-יד השרת חושף במסמך הציבורי.
-                    const dbCards = srvAuth
-                        ? ((tableState.players?.[user.uid]?.cards || []).length ? tableState.players[user.uid].cards : (privHand || []))
-                        : (tableState.players?.[user.uid]?.cards || []);
                     const fullRack = [...dbCards];
                     while(fullRack.length < 28) fullRack.push(null);
                     setRack(fullRack);
@@ -8176,16 +8190,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     prevRackIdsRef.current = ids;
 
                     if (tableState.currentTurn === user.uid) {
-                        if (startTurnRef.current !== tableState.turnStartedAt) {
+                        if (startTurnRef.current !== turnKey) {
                              setStartTurnBoard(JSON.parse(JSON.stringify(rawBoard)));
                              setStartTurnRackCount(dbCards.filter(t=>t!==null).length);
                              setStartTurnRack(JSON.parse(JSON.stringify(fullRack)));
-                             startTurnRef.current = tableState.turnStartedAt;
+                             startTurnRef.current = turnKey;
                              setShowError("");
                         }
                     }
                 }
-            }, [tableState, user.uid, privHand]);
+            }, [tableState, user.uid, privHand, draggingOnPrivateTurn]);
 
             const isBoardValid = useMemo(() => {
                 if (board.length === 0) return true;
@@ -8466,7 +8480,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }, []);
 
             const startDrag = (e, tile, source, groupId, tileIndex) => {
-                if (e.isPrimary === false || (e.button !== undefined && e.button !== 0) || tableState?.phase !== 'playing' || endingRef.current) return;
+                if (handPending || e.isPrimary === false || (e.button !== undefined && e.button !== 0) || tableState?.phase !== 'playing' || endingRef.current) return;
                 if (longPressTimer.current) clearTimeout(longPressTimer.current);
                 const isMyTurn = tableState?.currentTurn === user.uid;
 
@@ -8871,7 +8885,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const isSeated = tableState?.players?.[user.uid] !== undefined;
             const isPlaying = tableState.phase === 'playing';
             const isShowdown = tableState.phase === 'showdown';
-            const isMyTurn = tableState.currentTurn === user.uid;
+            const isMyTurn = tableState.currentTurn === user.uid && !handPending;
             const myTileCount = rack.filter(t=>t!==null).length;
             const results = tableState.lastResults;
             // ג'וקר זהה למשחק הרמי: דמות 🃏 חגיגית במקום הסמל ☻
@@ -9025,7 +9039,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {isSeated && isPlaying && (
                             <div className="rummy-rack h-48 sm:h-[clamp(7.5rem,26dvh,13rem)] shrink-0 w-[min(96%,56rem)] mx-auto rounded-t-2xl flex flex-col justify-end pb-3 px-2 relative z-30">
                                 <div className="flex items-center justify-between px-2 pb-1 gap-2 flex-wrap">
-                                    <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · 📦 {myTileCount}</span>
+                                    <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · {handPending ? 'טוען אבנים…' : '📦 ' + myTileCount}</span>
                                     <span className="flex items-center gap-2 text-[10px] font-bold">
                                         <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} ₪/נק'</span>
                                         <span className="text-[#6b5230]">קופה {(tableState.deck || []).length}</span>

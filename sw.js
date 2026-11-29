@@ -1,7 +1,7 @@
 /* Rummikube Clubs - Service Worker
    אסטרטגיה: רשת-קודם. תמיד מנסים להביא את הגרסה הטרייה מהשרת,
    והמטמון משמש רק כגיבוי לחוסר-חיבור. כך פריסות חדשות מגיעות מיידית. */
-const CACHE = 'rummikube-shell-v193';
+const CACHE = 'rummikube-shell-v194';
 
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -21,6 +21,7 @@ self.addEventListener('fetch', (e) => {
     // Page/document loads always come fresh from the network (never the HTTP cache),
     // so a new deploy shows up immediately instead of a stale cached shell.
     const isDoc = req.mode === 'navigate' || req.destination === 'document';
+    if (!isDoc && req.cache === 'no-store') return;
     e.respondWith((async () => {
         try {
             const res = await fetch(isDoc ? new Request(req, { cache: 'no-store' }) : req);

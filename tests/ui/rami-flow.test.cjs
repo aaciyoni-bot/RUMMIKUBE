@@ -45,5 +45,36 @@ const countBefore=w.document.querySelectorAll('.rack-slot .rummy-tile').length;
 await React.act(async()=>arrange.click());
 assert.equal(w.document.querySelectorAll('.rack-slot .rummy-tile').length,countBefore,'Rummikub sorting preserves every tile');
 assert.doesNotMatch(w.document.body.textContent,/משהו נתקע לרגע/);
+// Opening the table on our turn can deliver the public document before our rack.
+const privateTable = {
+  ...table, type:'rummikub', srvAuth:true, board:[], minBuyIn:0, stakes:1,
+  turnStartedAt:table.turnStartedAt+1000,
+  players:{...table.players,human:{...table.players.human,cards:[],handCount:hand.length}}
+};
+const publicSnapshot = state => subs.find(s=>s.path==='tables/open-test').ok({
+  id:'open-test',exists:()=>true,data:()=>state
+});
+const privateSnapshot = cards => subs.find(s=>s.path==='tables/open-test/priv/human').ok({
+  exists:()=>true,data:()=>({cards})
+});
+const tiles = () => w.document.querySelectorAll('.rack-slot .rummy-tile').length;
+await React.act(async()=>publicSnapshot(privateTable));
+await React.act(async()=>privateSnapshot(hand));
+assert.equal(tiles(),hand.length,'a delayed private snapshot populates the active rack');
+assert.equal(w.__inLiveGame,true,'version checks must wait while a player is seated in an open game');
+await React.act(async()=>arrange.click());
+const slots = () => [...w.document.querySelectorAll('.rack-slot')].map(el=>el.textContent);
+const arranged = slots();
+await React.act(async()=>privateSnapshot(hand.slice()));
+await React.act(async()=>publicSnapshot({...privateTable,chat:[]}));
+assert.deepEqual(slots(),arranged,'unrelated snapshots preserve a locally arranged turn');
+const extra = {id:'drawn',val:13,color:'#ef4444'};
+await React.act(async()=>publicSnapshot({...privateTable,currentTurn:'other'}));
+await React.act(async()=>privateSnapshot([...hand,extra]));
+await React.act(async()=>publicSnapshot({...privateTable,turnStartedAt:privateTable.turnStartedAt+2000,
+  players:{...privateTable.players,human:{...privateTable.players.human,handCount:hand.length+1}}}));
+assert.equal(tiles(),hand.length+1,'a private snapshot can also precede the next public turn');
+await React.act(async()=>publicSnapshot({...privateTable,phase:'showdown'}));
+assert.equal(w.__inLiveGame,false);
 console.log('PASS: actual Rami and Rummikub mount, working shared sorting, load retry, tile conservation and pointer cancellation');
 await React.act(async()=>root.unmount());w.close();})().catch(e=>{console.error(e);w.close();process.exitCode=1;});
