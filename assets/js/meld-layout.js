@@ -62,5 +62,128 @@
     }
     return out.every((id,i) => id === slots[i]) ? slots : out;
   }
-  return {recognize,separate};
+  function moveOnShelves(slots, fromIndex, count, toIndex, columns) {
+    if (!Array.isArray(slots) || ![fromIndex, count, toIndex, columns].every(Number.isSafeInteger)) return slots;
+    if (columns < 1 || count < 1 || fromIndex < 0 || fromIndex >= slots.length || toIndex < 0 || toIndex >= slots.length) return slots;
+
+    const sourceRowEnd = Math.min(slots.length, fromIndex - fromIndex % columns + columns);
+    const targetRowStart = toIndex - toIndex % columns;
+    const targetRowEnd = Math.min(slots.length, targetRowStart + columns);
+    if (count > sourceRowEnd - fromIndex || count > targetRowEnd - targetRowStart) return slots;
+    const target = Math.min(toIndex, targetRowEnd - count);
+    if (target === fromIndex) return slots;
+
+    const ids = new Set();
+    for (const id of slots) {
+      if (id == null) continue;
+      if (!(typeof id === 'string' && id.length > 0) && !Number.isSafeInteger(id)) return slots;
+      if (ids.has(id)) return slots;
+      ids.add(id);
+    }
+    const displaced = [];
+    for (let offset = 0; offset < count; offset++) {
+      if (slots[fromIndex + offset] == null) return slots;
+      const cell = target + offset;
+      if (cell < fromIndex || cell >= fromIndex + count) displaced.push(slots[cell]);
+    }
+    // Overlapping moves can vacate fewer cells than the number of tiles moved.
+    // Move only the uncovered occupants back into the vacated cells, in order.
+    const result = slots.slice();
+    let nextDisplaced = 0;
+    for (let offset = 0; offset < count; offset++) {
+      const source = fromIndex + offset;
+      if (source < target || source >= target + count) result[source] = displaced[nextDisplaced++];
+      result[target + offset] = slots[source];
+    }
+    return result;
+  }
+  // Each block is an ordered list of IDs. Prefer its requested gap; omit
+  // optional gaps from the end first when keeping them would add a shelf.
+  function packShelves(blocks, columns, capacity) {
+    const gaps = blocks.map(block => block.gap ?? 1);
+    function place() {
+      const result = [];
+      for (const [index,block] of blocks.entries()) {
+        if (!block.ids.length) continue;
+        let start = result.length;
+        const col = start % columns;
+        if (block.nextShelf && gaps[index] > 0 && col) start += columns - col;
+        else if (block.gap != null || col) start += gaps[index];
+        const remainder = start % columns;
+        if (block.keep !== false && block.ids.length <= columns && remainder && remainder + block.ids.length > columns) {
+          start += columns - remainder;
+        }
+        while (result.length < start) result.push(null);
+        result.push(...block.ids);
+      }
+      return result;
+    }
+    let result = place();
+    for (let i = gaps.length - 1; result.length > capacity && i >= 0; i--) {
+      if (!gaps[i]) continue;
+      gaps[i] = 0;
+      result = place();
+    }
+    const length = Math.max(capacity, Math.ceil(result.length / columns) * columns);
+    while (result.length < length) result.push(null);
+    return result;
+  }
+  function reflowShelves(slots, oldColumns, columns, capacity, tiles, validate) {
+    const blocks = [];
+    let end = 0;
+    for (const group of recognize(slots,oldColumns,tiles,validate).groups) {
+      const empty = group.start - end;
+      const gap = Math.floor(empty / oldColumns) * columns + Math.min(empty % oldColumns, columns - 1);
+      blocks.push({ids:group.ids, gap, keep:group.valid});
+      end = group.end;
+    }
+    return packShelves(blocks,columns,capacity);
+  }
+  // Persist centers in viewport units. Older tables have placeholder x/y fields,
+  // so only groups with a placement participate in the anchored pass.
+  function sharedBoard(groups, width, height, tileWidth, tileHeight) {
+    const boxes = new Map();
+    if (width < 1 || height < 1) return {boxes, height};
+    const margin = Math.min(4, width / 4);
+    const space = 5;
+    const groupHeight = Math.min(height, tileHeight + 8);
+    const pinned = group => Number.isFinite(group.placement?.x) && Number.isFinite(group.placement?.y);
+    const ordered = [...groups.filter(pinned), ...groups.filter(group => !pinned(group))];
+    const clamp = (v,low,high) => Math.max(low, Math.min(high,v));
+    let bottom = 0;
+    for (const group of ordered) {
+      const w = Math.min(width - 2 * margin, group.tiles.length * tileWidth + 8);
+      const maxX = width - margin - w;
+      const maxY = Math.max(0, height - groupHeight);
+      const x = pinned(group) ? clamp(group.placement.x * width - w / 2, margin, maxX) : margin;
+      const y = pinned(group) ? clamp(group.placement.y * height - groupHeight / 2, 0,
+        maxY + groups.length * (groupHeight + space)) : 0;
+      const occupied = [...boxes.values()];
+      const fits = (left,top) => occupied.every(b =>
+        left + w + space <= b.left || b.left + b.width + space <= left ||
+        top + groupHeight + space <= b.top || b.top + b.height + space <= top);
+      let bestX = x, bestY = y;
+      if (!fits(x,y)) {
+        const xs = new Set([x, margin, maxX]);
+        const ys = new Set([y, 0, bottom + space]);
+        for (const b of occupied) {
+          xs.add(clamp(b.left + b.width + space, margin, maxX));
+          xs.add(clamp(b.left - w - space, margin, maxX));
+          ys.add(b.top + b.height + space);
+          ys.add(Math.max(0, b.top - groupHeight - space));
+        }
+        let bestScore = Infinity;
+        for (const top of ys) for (const left of xs) {
+          const score = pinned(group) ? Math.hypot(left - x, top - y) : top * (width + 1) + left;
+          if (score < bestScore && fits(left,top)) {
+            bestX = left; bestY = top; bestScore = score;
+          }
+        }
+      }
+      boxes.set(group.id, {left:bestX, top:bestY, width:w, height:groupHeight});
+      bottom = Math.max(bottom, bestY + groupHeight);
+    }
+    return {boxes, height:Math.max(height, bottom)};
+  }
+  return {recognize,separate,moveOnShelves,packShelves,reflowShelves,sharedBoard};
 });

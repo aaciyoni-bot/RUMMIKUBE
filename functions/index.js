@@ -36,6 +36,31 @@ const canonName = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase
 const GOD_EMAILS = ["aaci.yoni@gmail.com", "info.bagso@gmail.com"];
 const STAFF_ROLES = ["super_admin", "club_owner", "manager"];
 const isGodEmail = (email) => GOD_EMAILS.includes(String(email || "").toLowerCase());
+function verifiedEmail(auth) {
+  return auth?.token?.email_verified === true ? String(auth.token.email || "").trim().toLowerCase() : "";
+}
+
+exports.getMyTableAccess = onCall(request => {
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  const email = verifiedEmail(request.auth);
+  return {god:isGodEmail(email), primary:email === GOD_EMAILS[0], owner:SITE_OWNER_EMAILS_SRV.includes(email)};
+});
+
+exports.getClubStandings = onCall(async request => {
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  const clubId = request.data?.clubId;
+  if (typeof clubId !== "string" || !clubId || clubId.includes("/") || clubId.length > 150) {
+    throw new HttpsError("invalid-argument", "חסר מועדון");
+  }
+  const snap = await db.collection("memberships").where("clubId","==",clubId).get();
+  const rows = snap.docs.map(d => d.data()).filter(m =>
+    m.status === "approved" && m.uid !== "bot_bank" && !isGodEmail(m.email));
+  return rows.map(m => ({
+    uid:m.uid, username:m.username || "", photo:m.photo || "", avatarSeed:m.avatarSeed || "",
+    stats:{gamesWon:Number(m.stats?.gamesWon) || 0, gamesPlayed:Number(m.stats?.gamesPlayed) || 0}
+  })).sort((a,b) => b.stats.gamesWon - a.stats.gamesWon).slice(0,25);
+});
+
 // מחזיר את מסמך החברות של הקורא בקלאב, או null. משמש לאימות תפקיד בשרת.
 async function callerMem(tx, uid, clubId) {
   const snap = await tx.get(db.doc(`memberships/${uid}_${clubId}`));
@@ -54,7 +79,7 @@ function assertStaff(mem, email) {
  */
 exports.walletAdjust = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {clubId, targetUid, dir} = request.data || {};
   const amount = round2(request.data && request.data.amount);
@@ -226,7 +251,7 @@ exports.rummyBuyIn = onCall(async (request) => {
 // ── סיום משחק: השרת מחשב עונשין/קופה/רייק/נתחי-סוכן ומזיז את הכסף ─────
 exports.rummySettle = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, winnerUid, finalBoard} = request.data || {};
   if (!tableId || !winnerUid) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -409,7 +434,7 @@ function conserveSplit(amount, uids, isBotMap) {
 // ── הרחקת שחקן אנושי שפספס 2 תורות: הצ'יפים שלו עוברים לנשארים ─────────
 exports.rummyKick = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, kickUid} = request.data || {};
   if (!tableId || !kickUid) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -558,7 +583,7 @@ exports.rummyLeave = onCall(async (request) => {
 // ── סיבוב חדש: מחלק מחדש רק לשחקנים עם צ'יפים ─────────────────────────
 exports.rummyNewRound = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
@@ -603,7 +628,7 @@ async function rummyReadRack(tx, tableId, t, actor) {
 // ── הגשת מהלך: לוח-חדש + מגש-חדש. השרת מאמת ומחייב. ──
 exports.rummyMoveSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, newBoard, newRack} = request.data || {};
   if (!tableId || !Array.isArray(newBoard) || !Array.isArray(newRack)) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -641,7 +666,7 @@ exports.rummyMoveSrv = onCall(async (request) => {
 // ── משיכת אבן: השחקן הפועל מושך מהקופה ומעביר תור. ──
 exports.rummyDrawSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
@@ -669,7 +694,7 @@ exports.rummyDrawSrv = onCall(async (request) => {
 // ── שומר-מפני-קיפאון: כל יושב קורא כשתור פג; השרת מוודא תפוגה (שעון-שרת) ומושך בכפייה. ──
 exports.rummyForceMoveSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
@@ -874,7 +899,7 @@ exports.ramiSit = onCall(async (request) => {
 const SITE_OWNER_EMAILS_SRV = ["liorabrgel1991@gmail.com"];
 exports.siteOwnerSetup = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   if (!SITE_OWNER_EMAILS_SRV.includes(email)) throw new HttpsError("permission-denied", "לא בעל האתר");
   await db.runTransaction(async (tx) => {
@@ -901,7 +926,7 @@ exports.siteOwnerSetup = onCall(async (request) => {
 // ── מיזוג כפילות-שחקן (בעלים/GOD): מאחד שני חשבונות של אותו אדם (כניסות-אורח כפולות) ──
 // מעביר את היתרה+הסטטיסטיקה מ-dropUid אל keepUid, מוחק את החשבון הכפול. הכסף נשמר (סכום).
 exports.godMergePlayers = onCall(async (request) => {
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {keepUid, dropUid, clubId} = request.data || {};
@@ -946,7 +971,7 @@ exports.godMergePlayers = onCall(async (request) => {
 // ── מחיקת שחקן (בעלים/GOD): מוחק לצמיתות את החברות + מסמך-המשתמש ──────────────
 // שימושי לניקוי חשבונות-בדיקה/כפילויות. לא מוחק בעל-קלאב/אדמין (אלא GOD).
 exports.godDeletePlayer = onCall(async (request) => {
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {targetUid, clubId, purgeHistory} = request.data || {};
@@ -995,7 +1020,7 @@ exports.godDeletePlayer = onCall(async (request) => {
 // ── חסימת-טלפון קבועה (בעלים/GOD): חוסמת מספר-טלפון מלהיכנס לקלאב — נשמר ב-clubBans
 //   ונבדק ב-guestToken, כך שהחסימה שורדת גם מחיקה וגם רישום-מחדש כאורח. banned:false משחרר.
 exports.godSetPhoneBan = onCall(async (request) => {
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {clubId, phone, targetUid, banned} = request.data || {};
@@ -1029,7 +1054,7 @@ exports.godSetPhoneBan = onCall(async (request) => {
 // הרייק האמיתי מחושב מיומן-המשחקים (gameLog) — שם נרשמים רק משחקים עם מנצח אנושי,
 // אז משחקי-בוטים-בלבד לא נספרים כלל. apply:true מתקן את מונה-רווח-המועדון לערך האמיתי.
 exports.godClubStats = onCall(async (request) => {
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {clubId, apply} = request.data || {};
@@ -1053,7 +1078,7 @@ exports.godClubStats = onCall(async (request) => {
     await db.doc(`memberships/${ownerUid}_${cid}`).update({clubProfits: realRake});
     clubProfits = realRake;
   }
-  return {ok: true, realRake, ratedGames, botVsHuman, clubProfitsStored: clubProfits, applied: !!apply};
+  return {ok: true, realRake, ratedGames, ...(isGodEmail(email) ? {botVsHuman} : {}), clubProfitsStored: clubProfits, applied: !!apply};
 });
 
 // ── כניסת-אורח דטרמיניסטית: הטלפון = החשבון (uid קבוע guest_<טלפון>) ──────────
@@ -1214,7 +1239,7 @@ async function provisionPhoneAccount(cid, digits, name, agentCode) {
 // יקבע קוד חדש בכניסה הבאה. שחקן רגיל / חיצוני לא יכול לקרוא לזה — השרת דוחה.
 exports.pinReset = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {phone, targetUid, clubId} = request.data || {};
   const cid = clubId || "main";
@@ -1441,7 +1466,7 @@ exports.guestEnter = onCall(async (request) => {
 // ── איפוס מלא (GOD בלבד): מאפס יתרות + היסטוריה, בעל-האתר מקבל 10,000,000 ──
 // רץ ב-admin SDK (עוקף חוקים), אטומי ובבאצ'ים — כך שהאיפוס תמיד מצליח ומדווח.
 exports.godFullReset = onCall(async (request) => {
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
+  const email = verifiedEmail(request.auth);
   if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   if (!isGodEmail(email)) throw new HttpsError("permission-denied", "GOD בלבד");
   const OWNER_EMAIL = SITE_OWNER_EMAILS_SRV[0];
@@ -1490,22 +1515,19 @@ exports.godFullReset = onCall(async (request) => {
 });
 
 // ── הוספת בוט ידנית (בעל האתר / GOD בלבד) — כתיבת bank מותרת רק לשרת ──
-const BOT_ADMIN_EMAILS = ["liorabrgel1991@gmail.com", "aaci.yoni@gmail.com"];
+function requireBotManagement(auth) {
+  if (!auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  if (auth.token?.email_verified !== true || !isGodEmail(auth.token.email)) {
+    throw new HttpsError("permission-denied", "אין הרשאה");
+  }
+}
 exports.ramiAddBot = onCall(async (request) => {
-  const uid = request.auth && request.auth.uid;
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
-  if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  requireBotManagement(request.auth);
   const {tableId, name} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
-  let allowed = BOT_ADMIN_EMAILS.includes(email);
   const tRef0 = db.doc(`tables/${tableId}`);
   const t0 = await tRef0.get();
   if (!t0.exists) throw new HttpsError("not-found", "השולחן לא קיים");
-  if (!allowed) {
-    const clubSnap = await db.doc(`clubs/${t0.data().clubId}`).get();
-    if (clubSnap.exists && clubSnap.data().ownerUid === uid) allowed = true;
-  }
-  if (!allowed) throw new HttpsError("permission-denied", "אין הרשאה להוסיף בוט");
   const botsSnap = await db.collection("users").where("isBot", "==", true).get();
   const cur0 = t0.data();
   const avail = botsSnap.docs.map((d) => ({id: d.id, ...d.data()})).filter((b) => b.id !== "bot_bank" && !(cur0.players || {})[b.id]);
@@ -1537,20 +1559,12 @@ exports.ramiAddBot = onCall(async (request) => {
 
 // ── הוספת בוט ידנית לשולחן רמיקוב (פתוח) — זהה ל-ramiAddBot אך עם dealFields ──
 exports.rummyAddBot = onCall(async (request) => {
-  const uid = request.auth && request.auth.uid;
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
-  if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  requireBotManagement(request.auth);
   const {tableId, name} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
-  let allowed = BOT_ADMIN_EMAILS.includes(email);
   const tRef0 = db.doc(`tables/${tableId}`);
   const t0 = await tRef0.get();
   if (!t0.exists) throw new HttpsError("not-found", "השולחן לא קיים");
-  if (!allowed) {
-    const clubSnap = await db.doc(`clubs/${t0.data().clubId}`).get();
-    if (clubSnap.exists && clubSnap.data().ownerUid === uid) allowed = true;
-  }
-  if (!allowed) throw new HttpsError("permission-denied", "אין הרשאה להוסיף בוט");
   const botsSnap = await db.collection("users").where("isBot", "==", true).get();
   const cur0 = t0.data();
   const avail = botsSnap.docs.map((d) => ({id: d.id, ...d.data()})).filter((b) => b.id !== "bot_bank" && !(cur0.players || {})[b.id]);
@@ -1691,7 +1705,7 @@ async function logRamiSettle(out, winnerUid, tableId) {
 // ── סיום יד רמי (קריאת שחקן): המנצח ירד; מפסידים משלמים סכום-המשחק×פריש ──
 exports.ramiSettle = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, winnerUid} = request.data || {};
   if (!tableId || !winnerUid) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -1773,7 +1787,7 @@ function hydratePlayers(players, hands) {
 
 exports.ramiDrawSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, source} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר מזהה-שולחן");
@@ -1810,7 +1824,7 @@ exports.ramiDrawSrv = onCall(async (request) => {
 
 exports.ramiDiscardSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, tileId} = request.data || {};
   if (!tableId || tileId == null) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -1837,7 +1851,7 @@ exports.ramiDiscardSrv = onCall(async (request) => {
 
 exports.ramiGoOutSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId, tileId} = request.data || {};
   if (!tableId || tileId == null) throw new HttpsError("invalid-argument", "חסרים פרטים");
@@ -1867,7 +1881,7 @@ exports.ramiGoOutSrv = onCall(async (request) => {
 // גם ניצול שבו יריב "מדלג" על תור באמצע ע"י קריאה מוקדמת.
 exports.ramiForceMoveSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר מזהה-שולחן");
@@ -1914,7 +1928,7 @@ exports.ramiForceMoveSrv = onCall(async (request) => {
 // כתיבת-הקלפים חסומה ללקוח, אז המהלך חייב לעבור בשרת.
 exports.ramiBotStepSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר מזהה-שולחן");
@@ -1933,7 +1947,7 @@ exports.ramiBotStepSrv = onCall(async (request) => {
 // האנושיים אישרו (בוטים תמיד מסכימים), ורק אז מחלק — כתיבת-הקלפים חסומה ללקוח.
 exports.ramiFreshSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר מזהה-שולחן");
@@ -1966,7 +1980,7 @@ exports.ramiFreshSrv = onCall(async (request) => {
 // חסומה ללקוח במצב זה, אז ההפעלה עוברת בשרת. רק בעל-התור, פעם אחת לתור.
 exports.ramiTimeBankSrv = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר מזהה-שולחן");
@@ -2041,18 +2055,10 @@ async function botStepTx(tableId) {
     if (t.type !== "rami" || t.phase !== "playing") return;
     const cur = t.currentTurn; const p = (t.players || {})[cur];
     if (!p || !p.isBot) return;
-    // srvAuth: ידי-האנוש שמורות ב-priv. משחזרים אותן (כל הקריאות לפני כתיבות) כדי שהמוח
-    // יוכל "להציץ" וכדי ש-settle יראה את כל האבנים. ידי-בוט ממילא ציבוריות.
-    const hands = t.srvAuth ? await readHands(tx, tableId, t.players) : null;
-    const playersH = hands ? hydratePlayers(t.players, hands) : t.players;
     const deck = [...(t.deck || [])]; const discard = [...(t.discard || [])];
     if (!deck.length && discard.length > 1) { const top = discard.pop(); const rest = discard.splice(0, discard.length); for (let i = rest.length - 1; i > 0; i--) { const j = (i * 2654435761 + 12345) % (i + 1); const tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp; } deck.push(...rest); if (top) discard.push(top); }
-    let hand = [...((hands ? hands[cur] : p.cards) || [])].filter(Boolean);
-    // Bot brain v2 (ramiBrain.js — the same brain the client driver runs). Bots see
-    // the hands by default (botsPeek:false on the table switches them to public
-    // information only).
-    const peek = t.botsPeek !== false ? Object.fromEntries(Object.entries(playersH || {}).filter(([u]) => u !== cur).map(([u, q]) => [u, (q.cards || []).filter(Boolean)])) : null;
-    const ctx = {hand, discard, players: playersH, me: cur, budgetMs: 350, peek};
+    const hand = [...(p.cards || [])].filter(Boolean);
+    const ctx = {hand, discard, players: require("./ramiBrain").publicHistory(t.players), me: cur, budgetMs: 350};
     let drawn = null; let pickedTile = null; let passedTile = null;
     const top = discard[discard.length - 1];
     let take = "deck";
@@ -2066,7 +2072,8 @@ async function botStepTx(tableId) {
     }
     if (goTile) {
       final = hand.filter((x) => x.id !== goTile.id); discard.push(goTile);
-      // srvAuth: משחזרים את כל הידיים (playersH) כדי ש-settle יבדוק שימור-אבנים ויחשב נכון.
+      // Settlement, after a verified winning move, needs each final hand.
+      const playersH = t.srvAuth ? hydratePlayers(t.players, await readHands(tx, tableId, t.players)) : t.players;
       t.players = {...playersH, [cur]: {...p, cards: final}}; t.deck = deck; t.discard = discard;
       settleOut = await settleRamiTx(tx, tRef, t, cur); winnerUid = cur; return;
     }
@@ -2134,14 +2141,9 @@ async function botResetWaitingTx(tableId) {
 }
 // פתיחת שולחן-בוטים (GOD/בעלים): 'bots'=4 בוטים ורץ לבד · 'full'=3 בוטים ממתין · 'half'=2 בוטים ממתין
 exports.ramiOpenBotTable = onCall(async (request) => {
-  const uid = request.auth && request.auth.uid;
-  const email = ((request.auth && request.auth.token && request.auth.token.email) || "").toLowerCase().trim();
-  if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  requireBotManagement(request.auth);
   const kind = ((request.data && request.data.kind) || "full");
   const buyIn = round2(Math.max(1, Number(request.data && request.data.buyIn) || 100));
-  let allowed = BOT_ADMIN_EMAILS.includes(email);
-  if (!allowed) { const c = await db.doc("clubs/main").get(); if (c.exists && c.data().ownerUid === uid) allowed = true; }
-  if (!allowed) throw new HttpsError("permission-denied", "אין הרשאה");
   const maxPlayers = 4;
   const botCount = kind === "bots" ? 4 : kind === "half" ? 2 : 3;
   const botsSnap = await db.collection("users").where("isBot", "==", true).get();
@@ -2182,7 +2184,7 @@ exports.botTick = onCall(async (request) => {
 // ── סיבוב חדש ברמי: מחלק מחדש רק לשחקנים עם צ'יפים; מאפס פריש ──
 exports.ramiNewRound = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
-  const email = request.auth && request.auth.token && request.auth.token.email;
+  const email = verifiedEmail(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
   const {tableId} = request.data || {};
   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");

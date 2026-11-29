@@ -73,6 +73,18 @@ test('valid rack-to-board drop conserves tiles and ignores duplicate pointerup',
   assert.equal(g.ctx.board.length,1);assert.equal(g.ctx.board[0].tiles[0].id,'a');assert.equal(g.ctx.rack[0],null);
   assert.equal(g.updates.length,2);
 });
+test('shared board stores the drop point and keeps a moved meld together',async()=>{
+  const board=[{id:'original',tiles:[tile('a'),tile('b'),tile('c')]}];
+  const g=gesture({board,source:'board',group:true,target:'board-new'});
+  const box={left:20,top:40,width:700,height:300,right:720,bottom:340};
+  g.ctx.document.getElementById=id=>id==='felt-board'?{getBoundingClientRect:()=>box,scrollTop:15}:null;
+  await g.emit('pointerup',{clientX:451,clientY:227});
+  assert.equal(g.ctx.board.length,1);
+  assert.equal(g.ctx.board[0].id,'original');
+  assert.equal(g.ctx.board[0].placement.x,431/700);
+  assert.equal(g.ctx.board[0].placement.y,202/300);
+  assert.equal(g.ctx.board[0].tiles.map(t=>t.id).join(':'),'a:b:c');
+});
 test('turn change during a drag cancels the stale move',async()=>{
   const g=gesture({target:'board-new',turn:9});await g.emit('pointerup');assert.equal(g.updates.length,0);
 });

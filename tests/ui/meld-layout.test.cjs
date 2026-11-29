@@ -33,4 +33,66 @@ const fixture=(hand,cols=13)=>({tiles:Object.fromEntries(hand.map(t=>[t.id,t])),
  const hand=[...run(1,3),...set(9,4)],{tiles}=fixture(hand);const slots=[null,null,null,null,null,hand[0].id,hand[1].id,hand[2].id,...hand.slice(3).map(t=>t.id),null,null];
  const rec=layout.recognize(slots,7,tiles,validate);assert.equal(rec.valid[5],false,'a run cannot cross the shelf boundary');
 }
-console.log('PASS: adjacent 123 + 9999, full rows, long runs, joker rules, tile conservation, row boundaries and stable layout');
+{
+  const slots = Object.freeze(['a','b','c',null,'d', null,'e','f','g','h']);
+  const move = (from, count, to) => layout.moveOnShelves(slots, from, count, to, 5);
+  assert.deepEqual(move(2,1,4), ['a','b','d',null,'c', null,'e','f','g','h']);
+  assert.deepEqual(move(2,1,5), ['a','b',null,null,'d', 'c','e','f','g','h']);
+  assert.deepEqual(move(0,3,8), ['f','g','h',null,'d', null,'e','a','b','c'], 'whole meld stays on destination shelf even at its right edge');
+  assert.deepEqual(move(0,3,5), [null,'e','f',null,'d', 'a','b','c','g','h'], 'a manual gap in the displaced block keeps its place');
+  assert.deepEqual(move(0,3,1), [null,'a','b','c','d', null,'e','f','g','h'], 'overlap moving right shifts only the cell being displaced');
+  assert.deepEqual(move(7,3,6), ['a','b','c',null,'d', null,'f','g','h','e'], 'overlap moving left preserves every tile');
+  assert.strictEqual(move(7,3,9), slots, 'a clamped drop back on the original group is a no-op');
+  for (const args of [[3,1,0],[2,2,5],[4,2,6],[0,6,5],[0,0,2],[-1,1,0],[0,1,10],[NaN,1,0],[0,1.5,1]]) {
+    assert.strictEqual(move(...args), slots, 'malformed or cross-shelf source leaves the rack untouched');
+  }
+  const partial = slots.slice(0,7);
+  assert.strictEqual(layout.moveOnShelves(partial,0,3,5,5),partial,'short last shelf cannot split a meld');
+  for (const invalid of [['a',{},null],['a','a',null]]) {
+    assert.strictEqual(layout.moveOnShelves(invalid,0,1,2,3),invalid);
+  }
+}
+console.log('PASS: meld recognition, shelf snapping, overlap, manual gaps, group moves, swaps and tile conservation');
+
+for (const columns of [7,13]) {
+  const oldColumns = columns === 7 ? 13 : 7;
+  const prefix = Array.from({length:columns-2},()=>tile(1));
+  const sevens = set(7);
+  const hand = [...prefix,...sevens], ids = hand.map(t=>t.id);
+  const tiles = Object.fromEntries(hand.map(t=>[t.id,t]));
+  const capacity = columns === 7 ? 21 : 26;
+  const oldSlots = ids.concat(Array((oldColumns - ids.length % oldColumns) % oldColumns).fill(null));
+  const sorted = layout.packShelves([{ids:prefix.map(t=>t.id),keep:false},{ids:sevens.map(t=>t.id)}],columns,capacity);
+  const rotated = layout.reflowShelves(oldSlots,oldColumns,columns,capacity,tiles,validate);
+  for (const slots of [sorted,rotated]) {
+    const first = slots.indexOf(sevens[0].id);
+    assert.equal(slots.length,capacity);
+    assert.deepEqual(slots.filter(Boolean),ids,'manual tile order survives reflow');
+    assert.deepEqual(slots.slice(first,first+3),sevens.map(t=>t.id));
+    assert.equal(Math.floor(first/columns),Math.floor((first+2)/columns),'7-7-7 stays level on the same shelf');
+    assert.equal(layout.recognize(slots,columns,tiles,validate).valid[first],true);
+  }
+  const singles = Array.from({length:15},(_,i)=>({ids:['single-'+i]}));
+  const dense = layout.packShelves(singles,columns,capacity);
+  assert.equal(dense.length,capacity,'optional separators never spill a sortable hand into a new shelf');
+  assert.deepEqual(dense.filter(Boolean),singles.flatMap(block=>block.ids));
+}
+
+{
+ const groups=[
+   {id:'old',x:50,y:50,tiles:run(3,3)},
+   {id:'manual',placement:{x:.643,y:.713},tiles:run(6,4)},
+   {id:'same',placement:{x:.643,y:.713},tiles:run(4,3)}
+ ];
+ for (const [width,height] of [[900,320],[450,170],[250,105]]) {
+   const layoutResult=layout.sharedBoard(groups,width,height,42,45);
+   const boxes=[...layoutResult.boxes.values()], manual=layoutResult.boxes.get('manual');
+   assert.ok(Math.abs(manual.left+manual.width/2-Math.min(width-4-manual.width/2,width*.643))<.001);
+   assert.ok(Math.abs(manual.top+manual.height/2-height*.713)<.001);
+   for(const box of boxes){
+     assert.ok(box.left>=0 && box.left+box.width<=width && box.top>=0 && box.top+box.height<=layoutResult.height);
+     for(const other of boxes.filter(b=>b!==box))
+       assert.ok(box.left+box.width<=other.left || other.left+other.width<=box.left || box.top+box.height<=other.top || other.top+other.height<=box.top);
+   }
+ }
+}
