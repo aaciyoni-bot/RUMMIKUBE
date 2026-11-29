@@ -62,35 +62,82 @@
     }
     return out.every((id,i) => id === slots[i]) ? slots : out;
   }
-  function translateGroup(points, ids, dx, dy, width, height) {
-    const selected = ids.map(id => points[id]);
-    const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
-    const x = clamp(dx, width/2-Math.min(...selected.map(p=>p.x)), 1-width/2-Math.max(...selected.map(p=>p.x)));
-    const y = clamp(dy, height/2-Math.min(...selected.map(p=>p.y)), 1-height/2-Math.max(...selected.map(p=>p.y)));
-    return Object.fromEntries(ids.map(id=>[id,{x:points[id].x+x,y:points[id].y+y}]));
-  }
-  function freeGroups(points, width, height, tiles, validate) {
-    const rows = [];
-    const ids = Object.keys(points).sort((a,b)=>points[a].y-points[b].y || points[a].x-points[b].x);
-    ids.forEach(id=>{
-      const row=rows.find(line=>Math.abs(points[line[0]].y-points[id].y)<=height*.36);
-      if(row)row.push(id);else rows.push([id]);
-    });
-    const melds=[];
-    for(const row of rows){
-      row.sort((a,b)=>points[a].x-points[b].x);
-      let sequence=[];
-      const flush=()=>{
-        for(const part of partition(sequence,tiles,validate))if(part.valid)melds.push(sequence.slice(part.start,part.end));
-        sequence=[];
-      };
-      for(const id of row){
-        if(sequence.length && points[id].x-points[sequence[sequence.length-1]].x>width*1.28)flush();
-        sequence.push(id);
-      }
-      flush();
+  function moveOnShelves(slots, fromIndex, count, toIndex, columns) {
+    if (!Array.isArray(slots) || ![fromIndex, count, toIndex, columns].every(Number.isSafeInteger)) return slots;
+    if (columns < 1 || count < 1 || fromIndex < 0 || fromIndex >= slots.length || toIndex < 0 || toIndex >= slots.length) return slots;
+
+    const sourceRowEnd = Math.min(slots.length, fromIndex - fromIndex % columns + columns);
+    const targetRowStart = toIndex - toIndex % columns;
+    const targetRowEnd = Math.min(slots.length, targetRowStart + columns);
+    if (count > sourceRowEnd - fromIndex || count > targetRowEnd - targetRowStart) return slots;
+    const target = Math.min(toIndex, targetRowEnd - count);
+    if (target === fromIndex) return slots;
+
+    const ids = new Set();
+    for (const id of slots) {
+      if (id == null) continue;
+      if (!(typeof id === 'string' && id.length > 0) && !Number.isSafeInteger(id)) return slots;
+      if (ids.has(id)) return slots;
+      ids.add(id);
     }
-    return melds;
+    const displaced = [];
+    for (let offset = 0; offset < count; offset++) {
+      if (slots[fromIndex + offset] == null) return slots;
+      const cell = target + offset;
+      if (cell < fromIndex || cell >= fromIndex + count) displaced.push(slots[cell]);
+    }
+    // Overlapping moves can vacate fewer cells than the number of tiles moved.
+    // Move only the uncovered occupants back into the vacated cells, in order.
+    const result = slots.slice();
+    let nextDisplaced = 0;
+    for (let offset = 0; offset < count; offset++) {
+      const source = fromIndex + offset;
+      if (source < target || source >= target + count) result[source] = displaced[nextDisplaced++];
+      result[target + offset] = slots[source];
+    }
+    return result;
+  }
+  // Each block is an ordered list of IDs. Prefer its requested gap; omit
+  // optional gaps from the end first when keeping them would add a shelf.
+  function packShelves(blocks, columns, capacity) {
+    const gaps = blocks.map(block => block.gap ?? 1);
+    function place() {
+      const result = [];
+      for (const [index,block] of blocks.entries()) {
+        if (!block.ids.length) continue;
+        let start = result.length;
+        const col = start % columns;
+        if (block.nextShelf && gaps[index] > 0 && col) start += columns - col;
+        else if (block.gap != null || col) start += gaps[index];
+        const remainder = start % columns;
+        if (block.keep !== false && block.ids.length <= columns && remainder && remainder + block.ids.length > columns) {
+          start += columns - remainder;
+        }
+        while (result.length < start) result.push(null);
+        result.push(...block.ids);
+      }
+      return result;
+    }
+    let result = place();
+    for (let i = gaps.length - 1; result.length > capacity && i >= 0; i--) {
+      if (!gaps[i]) continue;
+      gaps[i] = 0;
+      result = place();
+    }
+    const length = Math.max(capacity, Math.ceil(result.length / columns) * columns);
+    while (result.length < length) result.push(null);
+    return result;
+  }
+  function reflowShelves(slots, oldColumns, columns, capacity, tiles, validate) {
+    const blocks = [];
+    let end = 0;
+    for (const group of recognize(slots,oldColumns,tiles,validate).groups) {
+      const empty = group.start - end;
+      const gap = Math.floor(empty / oldColumns) * columns + Math.min(empty % oldColumns, columns - 1);
+      blocks.push({ids:group.ids, gap, keep:group.valid});
+      end = group.end;
+    }
+    return packShelves(blocks,columns,capacity);
   }
   // Persist centers in viewport units. Older tables have placeholder x/y fields,
   // so only groups with a placement participate in the anchored pass.
@@ -138,5 +185,5 @@
     }
     return {boxes, height:Math.max(height, bottom)};
   }
-  return {recognize,separate,translateGroup,freeGroups,sharedBoard};
+  return {recognize,separate,moveOnShelves,packShelves,reflowShelves,sharedBoard};
 });

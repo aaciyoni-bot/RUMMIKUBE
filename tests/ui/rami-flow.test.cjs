@@ -29,7 +29,7 @@ assert.equal(w.document.querySelectorAll('[data-tid]').length,14);
 assert.match(w.document.body.textContent,/משוך אבן/);
 const exposed={id:'exposed',val:6,color:'#ef4444'};
 await React.act(async()=>{subs.find(s=>s.path==='tables/test').ok({id:'test',exists:()=>true,data:()=>({...table,discard:[exposed],turnPhase:'discard'})});});
-assert.equal(w.document.querySelector('[aria-label="משוך מהזריקה"]').disabled,true);
+assert.equal(w.document.querySelector('[aria-label="משוך מהזריקה האחרונה"]').disabled,true);
 const element=w.document.querySelector('[data-tid]');
 await React.act(async()=>{for(const type of ['pointerdown','pointercancel']){const e=new w.Event(type,{bubbles:true});Object.assign(e,{clientX:10,clientY:10,button:0,isPrimary:true,pointerId:1});element.dispatchEvent(e);}});
 assert.equal(writes,0,'a cancelled gesture must not write a discard');

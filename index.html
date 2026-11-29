@@ -1004,7 +1004,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=1">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=2">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=3">
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
 <!-- ═══ ORIZIS INTRO · Rummikube Clubs ═══ -->
@@ -1740,7 +1740,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <!-- RUMMY-SOLVER-END -->
 
     <script src="assets/js/game-audio.js?v=2"></script>
-    <script src="assets/js/meld-layout.js?v=3"></script>
+    <script src="assets/js/meld-layout.js?v=4"></script>
     <script src="assets/js/club-ui.js?v=1"></script>
     <script src="assets/js/rami-worker.js?v=1"></script>
 <script type="text/babel">
@@ -9103,114 +9103,131 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             );
         };
 
-        function FreeRamiSurface({boardSlots, rackSlots, columns, tiles, tall, onDiscard, canDiscard, pile, flashId, layoutMemory}) {
-            const surface = useRef(null);
+        function RamiPlayerSeat({name, avatar, count, active, remaining, seconds, onProfile, detail, hero = false}) {
+            const percent = Math.max(0, Math.min(1, remaining / Math.max(1, seconds)));
+            const Tag = onProfile ? 'button' : 'div';
+            return <Tag className={'closed-seat' + (hero ? ' closed-hero' : '')}
+                type={onProfile ? 'button' : undefined} onClick={onProfile}
+                data-active={active || undefined} data-urgent={active && remaining <= 5 || undefined} dir="ltr" title={detail || name}
+                aria-label={name + ', ' + count + ' אבנים' + (active ? ', בתור, ' + remaining + ' שניות' : '')}>
+                <span className="closed-portrait" style={{'--clock':(percent * 360) + 'deg'}}>
+                    <img src={avatar} alt="" draggable="false" />
+                </span>
+                <span className="closed-nameplate"><strong dir="auto">{name}</strong><small dir="rtl">{count} אבנים</small></span>
+                {active && <span className="closed-clock">{remaining}</span>}
+            </Tag>;
+        }
+
+        function RamiDrawArea({count, discard, canDraw, onDraw}) {
+            return <div className="closed-pool" dir="ltr">
+                <button className="closed-stock" type="button" disabled={!canDraw} onClick={()=>onDraw(true)} aria-label={'משוך אבן מהקופה, ' + count + ' נותרו'}>
+                    <span className="closed-stack" aria-hidden="true"><i/><i/><i/></span><span><small>קופה</small><strong>{count}</strong></span>
+                </button>
+                <span className="closed-pool-divider" aria-hidden="true" />
+                <button className="closed-discard" type="button" disabled={!canDraw || !discard} onClick={()=>onDraw(false)} aria-label="משוך מהזריקה האחרונה">
+                    {discard ? <RamiTile tile={discard} board /> : <span className="closed-empty-discard" />}
+                    <small>זריקה אחרונה</small>
+                </button>
+            </div>;
+        }
+
+        function ClosedRamiFrame({players, pool, rack}) {
+            return <section className="closed-stage" aria-label="שולחן רמי סגור">
+                <div className="closed-seats" dir="ltr">{players}</div>
+                {pool}
+                {rack}
+            </section>;
+        }
+
+        function RamiShelfRack({slots, columns, tiles, onArrange, canDiscard, onDiscard, flashId}) {
+            const rack = useRef(null);
             const gesture = useRef(null);
-            const view = tall ? 'portrait' : 'landscape';
-            const [locations, setLocations] = useState(() => layoutMemory?.[view] || {});
-            useEffect(() => { if (layoutMemory) layoutMemory[view] = locations; }, [locations,layoutMemory,view]);
-            const [moving, setMoving] = useState([]);
-            const [preview, setPreview] = useState(null);
-            const width = .96 / columns;
-            const slots = [...boardSlots, ...rackSlots];
-            const rows = Math.ceil(slots.length / columns);
-            const rowHeight = (tall ? .95 : .68) / rows;
-            const height = rowHeight * .90;
-            const anchors = slots.map((_,index) => ({
-                x:.02 + (index % columns + .5) * width,
-                y:(tall ? .025 : .32) + (Math.floor(index / columns) + .55) * rowHeight
-            }));
-            const points = Object.fromEntries(Object.entries(locations).filter(([id]) => tiles[id]));
-            const intersects = (p,q) => Math.abs(q.x-p.x) < width*.83 && Math.abs(q.y-p.y) < height*.84;
-            slots.forEach((id,index) => {
-                if (!id || !tiles[id] || points[id]) return;
-                const occupied = Object.values(points);
-                const fits = p => occupied.every(q => !intersects(p,q));
-                const preferred = anchors[index];
-                points[id] = fits(preferred) ? preferred : anchors.find(fits) || preferred;
-            });
-            const sets = window.MeldLayout.freeGroups(points, width, height, tiles, validateGroup);
-            const member = new Map();
-            sets.forEach((group,i) => group.forEach(id => member.set(id,{group,index:i})));
+            const [target, setTarget] = useState(null);
+            const lines = Math.ceil(slots.length / columns);
+            const layout = window.MeldLayout.recognize(slots, columns, tiles, validateGroup);
             const clear = () => {
                 const g = gesture.current;
-                if (g) { clearTimeout(g.timer); if (g.frame != null) cancelAnimationFrame(g.frame); }
-                gesture.current = null; setPreview(null); setMoving([]);
+                if (g) {
+                    clearTimeout(g.timer);
+                    g.lifted.forEach(el=>{ el.classList.remove('lifted'); el.style.removeProperty('transform'); });
+                }
+                gesture.current = null;
+                setTarget(null);
             };
-            useEffect(() => {
-                window.addEventListener('blur',clear);
-                return () => { window.removeEventListener('blur',clear); const g=gesture.current;if(g){clearTimeout(g.timer);if(g.frame!=null)cancelAnimationFrame(g.frame);} };
-            }, []);
-            const handIds = Object.keys(tiles).sort().join('|');
-            useEffect(() => {
+            const key = JSON.stringify(slots);
+            useEffect(()=>{
                 clear();
-                setLocations(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => tiles[id])));
-            }, [handIds,tall]);
-            const start = (e,id) => {
+                window.addEventListener('blur',clear);
+                return ()=>{ window.removeEventListener('blur',clear); if (gesture.current) clearTimeout(gesture.current.timer); };
+            },[key, columns]);
+            const start = (e,index) => {
                 if (gesture.current || e.isPrimary === false || (e.button != null && e.button !== 0)) return;
-                const g = {id, pointer:e.pointerId, sx:e.clientX, sy:e.clientY, ids:[id], moved:false, held:false, points, rect:surface.current.getBoundingClientRect()};
-                gesture.current=g;
+                const g = {pointer:e.pointerId, x:e.clientX, y:e.clientY, index, from:index, count:1, moved:false, held:false, lifted:[]};
+                gesture.current = g;
                 try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
-                g.timer=setTimeout(()=>{
-                    if(gesture.current!==g || g.moved) return;
-                    g.held=true;
-                    g.ids=member.get(id)?.group || [id];
-                    setMoving(g.ids);
+                const group = layout.groups.find(m=>m.valid && index>=m.start && index<m.end);
+                g.timer = setTimeout(()=>{
+                    if (gesture.current !== g || g.moved) return;
+                    g.held = true;
+                    if (group) { g.from = group.start; g.count = group.end - group.start; }
+                    setTarget(g.from);
                 },300);
             };
-            const candidate = (e,g) => {
-                if (!g.rect.width || !g.rect.height) return null;
-                const dx=(e.clientX-g.sx)/g.rect.width, dy=(e.clientY-g.sy)/g.rect.height;
-                return window.MeldLayout.translateGroup(g.points,g.ids,dx,dy,width,height);
+            const dropAt = (e,g) => {
+                const rows = rack.current.querySelectorAll('.closed-shelf-row');
+                for (let i=0; i<rows.length; i++) {
+                    const rect = rows[i].getBoundingClientRect();
+                    if (rect.width<=0 || e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) continue;
+                    const fingerColumn = Math.min(columns-1, Math.floor((e.clientX-rect.left)/rect.width*columns));
+                    return i*columns + Math.max(0, Math.min(columns-g.count, fingerColumn-(g.index-g.from)));
+                }
+                return null;
             };
             const move = e => {
-                const g=gesture.current;
-                if (!g || e.pointerId!==g.pointer) return;
-                if (!g.moved && Math.hypot(e.clientX-g.sx,e.clientY-g.sy)<5) return;
-                if (!g.moved) { g.moved=true; clearTimeout(g.timer); setMoving(g.ids); }
-                g.position=candidate(e,g);
-                if (g.frame==null) g.frame=requestAnimationFrame(()=>{g.frame=null;if(gesture.current===g)setPreview(g.position);});
+                const g = gesture.current;
+                if (!g || e.pointerId !== g.pointer) return;
+                const dx=e.clientX-g.x, dy=e.clientY-g.y;
+                if (!g.moved) {
+                    if (Math.hypot(dx,dy)<5) return;
+                    clearTimeout(g.timer); g.moved = true;
+                    for(let i=g.from;i<g.from+g.count;i++) {
+                        const el=rack.current.querySelector('[data-slot="'+i+'"] button');
+                        if(el) { el.classList.add('lifted'); g.lifted.push(el); }
+                    }
+                }
+                g.lifted.forEach(el=>{el.style.transform='translate3d('+dx+'px,'+dy+'px,0)';});
+                setTarget(dropAt(e,g));
             };
             const finish = e => {
                 const g=gesture.current;
-                if(!g || e.pointerId!==g.pointer) return;
-                const dragged=g.moved || Math.hypot(e.clientX-g.sx,e.clientY-g.sy)>=5;
-                const r=g.rect;
-                if(dragged && e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom) {
-                    const next=candidate(e,g);
-                    if(next){
-                        const controls=surface.current.querySelector('.rami-pool')?.getBoundingClientRect();
-                        const overlapsControl=controls && Object.values(next).some(p=>
-                            r.left+(p.x+width/2)*r.width>controls.left && r.left+(p.x-width/2)*r.width<controls.right &&
-                            r.top+(p.y+height/2)*r.height>controls.top && r.top+(p.y-height/2)*r.height<controls.bottom);
-                        const others=Object.entries(points).filter(([id])=>!g.ids.includes(id));
-                        const collisions=others.filter(([,p])=>Object.values(next).some(q=>intersects(p,q)));
-                        if(!overlapsControl && collisions.length===0)setLocations(previous=>({...previous,...next}));
-                        else if(!overlapsControl && g.ids.length===1 && collisions.length===1) {
-                            const [otherId,destination]=collisions[0];
-                            if(Math.abs(next[g.id].x-destination.x)<width*.44 && Math.abs(next[g.id].y-destination.y)<height*.44)
-                                setLocations(previous=>({...previous,[g.id]:destination,[otherId]:points[g.id]}));
-                        }
-                    }
-                } else if(!dragged && !g.held && canDiscard) onDiscard(g.id);
+                if (!g || g.pointer!==e.pointerId) return;
+                const moved=g.moved || Math.hypot(e.clientX-g.x,e.clientY-g.y)>=5;
+                const to=moved ? dropAt(e,g) : null;
                 clear();
+                if (to!==null) {
+                    const after=window.MeldLayout.moveOnShelves(slots,g.from,g.count,to,columns);
+                    if (after!==slots) onArrange(after);
+                } else if (!moved && !g.held && canDiscard) onDiscard(slots[g.index]);
             };
-            return <div className={`rami-free-surface ${tall?"is-tall":""}`} ref={surface}>
-                <div className="rami-free-wood" aria-hidden="true" />
-                {pile && <div className="rami-free-pile">{pile}</div>}
-                {Object.entries(points).map(([id,p])=>{
-                    const pos=preview?.[id] || p, group=member.get(id);
-                    return <button type="button" key={id} data-tid={id} className={`rami-free-tile ${moving.includes(id)?"moving":""}`}
-                        aria-label={`${tiles[id].val} ${group?"בסדרה":""}`}
-                        data-drawn={flashId===id || undefined} data-meld={group ? (group.index%2 ? 'alternate' : 'first') : undefined}
-                        data-meld-start={group?.group[0]===id || undefined} data-meld-end={group?.group.at(-1)===id || undefined}
-                        style={{left:pos.x*100+'%',top:pos.y*100+'%',width:width*98+'%',height:height*100+'%'}}
-                        onPointerDown={e=>start(e,id)} onPointerMove={move} onPointerUp={finish}
-                        onPointerCancel={clear} onLostPointerCapture={()=>{if(gesture.current)clear();}}
-                        onClick={e=>{if(e.detail===0 && canDiscard)onDiscard(id);}}>
-                        <RamiTile tile={tiles[id]} fill />
-                    </button>;
-                })}
+            const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns};
+            return <div className="closed-rack" ref={rack} style={{'--cols':columns,'--shelves':lines}} aria-label="המדפים שלי">
+                {Array.from({length:lines},(_,row)=><div key={row} className="closed-shelf-row" dir="ltr">
+                    {Array.from({length:columns},(_,column)=>{
+                        const index=row*columns+column, id=slots[index], tile=tiles[id];
+                        return <div key={column} className="closed-slot" data-slot={index}
+                            data-target={target!==null && index>=target && index<target+(gesture.current?.count || 1) || undefined}>
+                            {tile && <button type="button" data-tid={id} data-meld={layout.valid[index] || undefined}
+                                data-meld-start={layout.boundaries[index] || undefined} data-drawn={id===flashId || undefined}
+                                aria-label={tile.val + (layout.valid[index] ? ', בסדרה' : '')}
+                                onPointerDown={e=>start(e,index)} onPointerMove={move} onPointerUp={finish}
+                                onPointerCancel={clear} onLostPointerCapture={e=>{if(gesture.current?.pointer===e.pointerId)clear();}}
+                                onClick={e=>{if(e.detail===0 && canDiscard)onDiscard(id);}}
+                                onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=window.MeldLayout.moveOnShelves(slots,index,1,index+arrows[e.key],columns);if(next!==slots){onArrange(next);requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
+                                <RamiTile tile={tile} fill />
+                            </button>}
+                        </div>;
+                    })}
+                </div>)}
             </div>;
         }
 
@@ -9220,7 +9237,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             useEffect(() => audio ? audio.subscribe(setPrefs) : undefined, [audio]);
             if (!audio) return null;
             if (compact) return <header className="rami-sound-bar">
-                <span className="rami-game-title" dir="ltr">RUMMIKUBE</span>
+                <span className="rami-game-title" dir="ltr">RUMMIKUBE</span><small className="closed-mode">רמי סגור</small>
                 <div className="rami-volume"><button type="button" onClick={()=>audio.setSettings({muted:!prefs.muted})} aria-pressed={prefs.muted} aria-label={prefs.muted ? 'הפעל צלילים' : 'השתק צלילים'}><i className={'fa-solid ' + (prefs.muted ? 'fa-volume-xmark' : 'fa-volume-high')} /></button><input type="range" dir="ltr" aria-label="עוצמת צלילים" min="0" max="100" value={Math.round(prefs.volume*100)} onChange={e=>audio.setSettings({volume:Number(e.target.value)/100})}/></div>
             </header>;
             return <div className="game-sound-controls flex items-center gap-2 px-3 py-1 bg-slate-950/70 border-b border-white/10 text-slate-200 shrink-0" dir="rtl">
@@ -9382,22 +9399,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // ── שני אזורים כמו ברמיקוב: "לוח" עליון לבניית קומבינציות (מודגש בירוק),
             //    ו"מגש" תחתון אישי לסידור חופשי של האבנים בגרירה. גוררים אבן בין/בתוך האזורים.
             // הרמי משוחק לרוחב (כמו רמיקוב אמיתי): לרוחב — מעמד רחב ונמוך; לאורך — מעמד צר וגבוה.
-            const [needRotate, setNeedRotate] = useState(false);
-            const [wide, setWide] = useState(() => (typeof window !== 'undefined' && window.innerWidth > window.innerHeight && window.innerWidth >= 640));
+            const [wide, setWide] = useState(() => window.innerWidth >= window.innerHeight);
             useEffect(() => {
-                let locked = false;
-                try { const so = window.screen && window.screen.orientation; if (so && so.lock) so.lock('landscape').then(() => { locked = true; }).catch(() => {}); } catch (e) {}
-                const check = () => {
-                    const portrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
-                    setNeedRotate(!!portrait && Math.min(window.innerWidth, window.innerHeight) < 820);
-                    setWide(window.innerWidth > window.innerHeight && window.innerWidth >= 640);
-                };
-                check();
-                window.addEventListener('resize', check); window.addEventListener('orientationchange', check);
-                return () => { window.removeEventListener('resize', check); window.removeEventListener('orientationchange', check); try { const so = window.screen && window.screen.orientation; if (locked && so && so.unlock) so.unlock(); } catch (e) {} };
+                const resized = () => setWide(window.innerWidth >= window.innerHeight);
+                window.addEventListener('resize',resized);
+                return () => window.removeEventListener('resize',resized);
             }, []);
-            const BOARD_COLS = wide ? 13 : 7, BOARD_ROWS = wide ? 1 : 2, BOARD_N = BOARD_COLS * BOARD_ROWS; // מדפים עליונים — כאן מסדרים את הקומבינציות
-            const RACK_COLS = BOARD_COLS, RACK_ROWS = wide ? 1 : 3, RACK_N = RACK_COLS * RACK_ROWS;         // מדפים תחתונים — כאן נוחתות אבנים חדשות (מקום סידור)
+            const BOARD_COLS = wide ? 13 : 7, BOARD_N = BOARD_COLS;
+            const RACK_N = wide ? 13 : 14;
             const [boardSlots, setBoardSlots] = useState(() => Array(BOARD_N).fill(null));
             const [rackSlots, setRackSlots] = useState(() => Array(RACK_N).fill(null));
             // סיבוב-מסך משנה את מספר העמודות/שורות — ההתאמה-ליד (למטה) מזהה שינוי-מידות ובונה מחדש.
@@ -9406,31 +9415,36 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const prevIdsRef = useRef(null); // null = טרם אותחל (כניסה ראשונה — בלי הבהוב)
             const handIds = myHand.filter(Boolean).map(x => x.id);
             const tileById = {}; myHand.filter(Boolean).forEach(x => tileById[x.id] = x);
-            // התאמה-ליד עצמית-ריפוי: המדפים תמיד מכילים בדיוק את היד — בכל מצב (כניסה, החלפת-תור,
-            // סיבוב-מסך). רץ גם כשהמדפים משתנים, ומדלג מיד אם כבר מסונכרן (בלי לולאה/רינדור מיותר).
+            // Keep a player's existing shelf choices across snapshots and orientation changes.
             useEffect(() => {
-                const inHand = new Set(handIds);
-                const dimOk = (boardSlots || []).length === BOARD_N && (rackSlots || []).length === RACK_N;
-                const cur = [...(boardSlots || []), ...(rackSlots || [])].filter(Boolean);
-                const curSet = new Set(cur);
-                if (dimOk && cur.length === curSet.size && handIds.every(id => curSet.has(id)) && cur.every(id => inHand.has(id))) return; // כבר מסונכרן
-                const curBoard = dimOk ? [...boardSlots] : Array(BOARD_N).fill(null);
-                const curRack = dimOk ? [...rackSlots] : Array(RACK_N).fill(null);
-                for (let i = 0; i < curBoard.length; i++) if (curBoard[i] && !inHand.has(curBoard[i])) curBoard[i] = null;
-                for (let i = 0; i < curRack.length; i++) if (curRack[i] && !inHand.has(curRack[i])) curRack[i] = null;
-                const onBoard = new Set(curBoard.filter(Boolean));                       // ניקוי כפילויות
-                for (let i = 0; i < curRack.length; i++) if (curRack[i] && onBoard.has(curRack[i])) curRack[i] = null;
-                const placed = new Set([...curBoard.filter(Boolean), ...curRack.filter(Boolean)]);
-                // אבן חדשה/לא-משובצת נוחתת במדפים התחתונים (אזור הסידור) — לא נצמדת לקומבינציה שסידרת למעלה
+                const inHand = new Set(handIds), placed = new Set();
+                const current = [...boardSlots,...rackSlots];
+                const cleaned = current.map(id => {
+                    if (!inHand.has(id) || placed.has(id)) return null;
+                    placed.add(id);
+                    return id;
+                });
+                const capacity = BOARD_N + RACK_N;
+                const next = boardSlots.length === BOARD_COLS ? cleaned :
+                    window.MeldLayout.reflowShelves(cleaned,boardSlots.length,BOARD_COLS,capacity,tileById,validateGroup);
+                while (next.length < capacity) next.push(null);
                 for (const id of handIds) {
                     if (placed.has(id)) continue;
-                    let ri = curRack.indexOf(null);
-                    if (ri >= 0) curRack[ri] = id;
-                    else { const bi = curBoard.indexOf(null); if (bi >= 0) curBoard[bi] = id; else curRack.push(id); }
+                    let dest = next.indexOf(null, BOARD_N);
+                    if (dest < 0) dest = next.indexOf(null);
+                    if (dest < 0) {
+                        dest = next.length;
+                        next.push(...Array(BOARD_COLS).fill(null));
+                    }
+                    next[dest] = id;
                     placed.add(id);
                 }
-                setBoardSlots(curBoard);
-                setRackSlots(curRack);
+                while (next.length > capacity && next.slice(-BOARD_COLS).every(id => id == null)) {
+                    next.length -= BOARD_COLS;
+                }
+                if (boardSlots.length === BOARD_N && current.length === next.length && next.every((id,i) => id === current[i])) return;
+                setBoardSlots(next.slice(0,BOARD_N));
+                setRackSlots(next.slice(BOARD_N));
             }, [handKey, wide, boardSlots, rackSlots]);
             // הבהוב + גלילה + טוסט רק על אבן שהרגע נמשכה (היד גדלה בדיוק באחת)
             useEffect(() => {
@@ -9494,28 +9508,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return out;
             };
             // פריסה משותפת: כל מלד כבלוק רצוף מופרד ברווח-תא (כמו ברמיקוב), אבנים בודדות אחריו.
-            const packMelds = (arr, cols, melds) => {
-                let pos = 0; const unplaced = [];
-                for (const ids of melds) {
-                    if (ids.length > cols) { unplaced.push(ids); continue; }
-                    let p = pos; const col = pos % cols;
-                    if (col !== 0) { p = (col + 1 + ids.length > cols) ? (Math.floor(pos / cols) + 1) * cols : pos + 1; }
-                    if (p + ids.length > arr.length) { unplaced.push(ids); continue; }
-                    for (const id of ids) arr[p++] = id;
-                    pos = p;
-                }
-                return unplaced;
-            };
-            const [arrangement, setArrangement] = useState(0);
-            const layoutMemory = useMemo(() => ({}), [arrangement, tableDocId, user.uid]);
-            const placeLayout = (meldIds, looseIds) => {
-                setArrangement(n => n+1);
-                const board = Array(BOARD_N).fill(null), rack = Array(RACK_N).fill(null);
-                const spill = packMelds(board, BOARD_COLS, meldIds);   // מלדים על המדף העליון
-                packMelds(rack, RACK_COLS, spill);                     // מה שלא נכנס — למדף התחתון
-                const placed = new Set([...board.filter(Boolean), ...rack.filter(Boolean)]);
-                for (const id of looseIds) { if (placed.has(id)) continue; const i = rack.indexOf(null); if (i >= 0) rack[i] = id; else rack.push(id); placed.add(id); }
-                setBoardSlots(board); setRackSlots(rack);
+            const placeLayout = blocks => {
+                const slots = window.MeldLayout.packShelves(blocks,BOARD_COLS,BOARD_N + RACK_N);
+                setBoardSlots(slots.slice(0,BOARD_N));
+                setRackSlots(slots.slice(BOARD_N));
             };
             // "סדר לי": הפרטישן האופטימלי — הקומבינציות הטובות ביותר, מופרדות ברווח.
             const autoArrange = () => {
@@ -9523,31 +9519,29 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const used = new Set(meldIds.flat());
                 const loose = handIds.filter(id => !used.has(id)).map(id => tileById[id]).filter(Boolean)
                     .sort((a, b) => (COLOR_ORDER.indexOf(a.color)) - (COLOR_ORDER.indexOf(b.color)) || tileValR(a) - tileValR(b)).map(x => x.id);
-                placeLayout(meldIds, loose);
+                const blocks = meldIds.map(ids => ({ids}));
+                if (loose.length) blocks.push({ids:loose, keep:false, nextShelf:true});
+                placeLayout(blocks);
             };
             // מיון ידני כמו ברמיקוב: מסדר את *כל* האבנים (לוח+מגש) לפי הקריטריון,
             // עם רווח מפריד בכל פעם שהקבוצה מתחלפת — כך שום אבן לא "נשארת למעלה".
             // 789 = רצפים (לפי צבע, מספרים עוקבים). 777 = שלישיות (לפי מספר, צבעים).
             const layoutSorted = (cmp, sameGroup) => {
-                setArrangement(n => n+1);
                 const tiles = handIds.map(id => tileById[id]).filter(Boolean).slice().sort(cmp);
-                const board = Array(BOARD_N).fill(null), rack = Array(RACK_N).fill(null);
-                const cap = BOARD_N + RACK_N;
-                let idx = 0;
-                const put = (id) => { if (idx < BOARD_N) board[idx] = id; else if (idx < cap) rack[idx - BOARD_N] = id; else rack.push(id); idx++; };
-                tiles.forEach((t, i) => {
-                    if (i > 0 && !sameGroup(tiles[i - 1], t) && idx < cap) put(null); // רווח בין קבוצות
-                    put(t.id);
+                const groups = [];
+                tiles.forEach((tile,i) => {
+                    if (i === 0 || !sameGroup(tiles[i-1],tile)) groups.push({ids:[]});
+                    groups[groups.length-1].ids.push(tile.id);
                 });
-                setBoardSlots(board); setRackSlots(rack);
+                placeLayout(groups);
             };
             const isJ = (t) => t.val === '☻';
             const sortRuns = () => layoutSorted(
-                (x, y) => { if (isJ(x)) return 1; if (isJ(y)) return -1; if (x.color !== y.color) return COLOR_ORDER.indexOf(x.color) - COLOR_ORDER.indexOf(y.color); return Number(x.val) - Number(y.val); },
+                (x, y) => { if (isJ(x) || isJ(y)) return Number(isJ(x)) - Number(isJ(y)); if (x.color !== y.color) return COLOR_ORDER.indexOf(x.color) - COLOR_ORDER.indexOf(y.color); return Number(x.val) - Number(y.val); },
                 (a, b) => !isJ(a) && !isJ(b) && a.color === b.color && Number(b.val) === Number(a.val) + 1   // רצף עוקב באותו צבע
             );
             const sortSets = () => layoutSorted(
-                (x, y) => { if (isJ(x)) return 1; if (isJ(y)) return -1; if (Number(x.val) !== Number(y.val)) return Number(x.val) - Number(y.val); return COLOR_ORDER.indexOf(x.color) - COLOR_ORDER.indexOf(y.color); },
+                (x, y) => { if (isJ(x) || isJ(y)) return Number(isJ(x)) - Number(isJ(y)); if (Number(x.val) !== Number(y.val)) return Number(x.val) - Number(y.val); return COLOR_ORDER.indexOf(x.color) - COLOR_ORDER.indexOf(y.color); },
                 (a, b) => !isJ(a) && !isJ(b) && Number(a.val) === Number(b.val)   // אותו מספר = שלישייה
             );
             // נעילת-מסך: שהמסך לא ייכבה/יתעמעם באמצע המשחק
@@ -10386,42 +10380,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // ── חלקים משותפים לשתי הפריסות (לרוחב / לאורך) ──
             const oppCards = uids.filter(u => u !== user.uid).map(u => {
                 const p = t.players[u]; const cnt = (srvAuth && !p.isBot) ? (Number(p.handCount) || 0) : (p.cards || []).filter(Boolean).length;
-                const isTheirTurn = t.currentTurn === u && t.phase === 'playing';
-                const oppTbUses = Number(p.tbUses) || 0;
-                const threw = (p.threw || []).slice(-5);
-                const lv = lvlFor(u, p);
-                return <div key={u} onClick={() => setProfileUid(u)} style={{ cursor: 'pointer' }} className={`tile-opponent-pod rounded-xl px-2 py-1.5 border shrink-0 ${isTheirTurn ? 'border-emerald-500 bg-emerald-500/10' : 'border-white/10 bg-slate-900/60'}`}>
-                    <div className="flex items-center justify-center gap-1">
-                        <LevelGem level={lv.level} tier={lv.tier} size={22} />
-                        <div className="font-black text-white text-xs whitespace-nowrap max-w-[6rem] truncate">{p.username}</div>
-                        <img className="rami-seat-avatar" src={avatarUrl({...p, uid:u})} alt="" />
-                    </div>
-                    <div className="text-center text-[9px] font-black leading-none mt-0.5" style={{ color: lv.tier.color }}>{lv.tier.name}</div>
-                    <div className="text-[10px] text-slate-400 font-bold flex items-center justify-center gap-1.5 mt-0.5" dir="ltr">
-                        <span>🁢 {cnt}</span>
-                        {oppTbUses > 0 && <span className="text-amber-300/80" title="הפעלות בנק-זמן שנותרו">🏦{oppTbUses}</span>}
-                        {isTheirTurn && <span className="font-mono font-black px-1 rounded text-amber-200 bg-amber-500/10">⏱{timeLeft}s</span>}
-                    </div>
-                    {threw.length > 0 && (
-                        <div className="mt-1 pt-1 border-t border-white/10">
-                            <div className="text-[8px] text-slate-500 font-black mb-0.5 text-center">זרק</div>
-                            <div className="flex items-center justify-center gap-0.5 flex-wrap" dir="ltr">
-                                {threw.map((tile, i) => (
-                                    <div key={tile.id + i} style={{ opacity: 0.82 + 0.18 * (i / Math.max(1, threw.length - 1)) }}><RamiTile tile={tile} board mini /></div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                </div>;
+                const info = lvlFor(u,p);
+                const detail = [info.tier.name, (p.threw || []).length ? 'זרק: ' + (p.threw || []).slice(-5).map(t=>t.val).join(', ') : ''].filter(Boolean).join(' · ');
+                return <RamiPlayerSeat key={u} name={p.username} avatar={avatarUrl({...p,uid:u})}
+                    count={cnt} active={t.currentTurn===u} remaining={timeLeft} seconds={turnSecs}
+                    detail={detail} onProfile={()=>setProfileUid(u)} />;
             });
-            const poolStrip = (
-                <div className="rami-pool flex items-center gap-2 overflow-x-auto" style={{ scrollbarWidth: 'none', direction: 'ltr' }} dir="ltr">
-                    <button disabled={!myTurn || t.turnPhase !== 'draw'} onClick={() => doDraw(true)} title="משוך אבן מהקופה" className={`shrink-0 h-16 px-4 rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-800 border-2 text-white flex flex-col items-center justify-center leading-none shadow-lg disabled:opacity-40 ${myTurn && t.turnPhase === 'draw' ? 'border-emerald-400 ring-4 ring-emerald-400/40 animate-pulse scale-105' : 'border-indigo-400/40'}`}><i className="fa-solid fa-layer-group text-2xl"></i><span className="text-[10px] font-black mt-1">קופה {(t.deck || []).length}</span></button>
-                    {topDiscard
-                        ? <button type="button" disabled={!myTurn || t.turnPhase !== 'draw'} onClick={() => doDraw(false)} aria-label="משוך מהזריקה" title="משוך מהזריקה" className={`shrink-0 flex flex-col items-center ${myTurn && t.turnPhase === 'draw' ? 'ring-2 ring-emerald-400 rounded-lg' : ''}`} style={{ cursor: myTurn && t.turnPhase === 'draw' ? 'pointer' : 'default' }}><RamiTile tile={topDiscard} board /><span className="text-[9px] text-slate-400 font-bold mt-0.5">זריקה אחרונה</span></button>
-                        : <div className="shrink-0 w-9 h-12 rounded-lg border-2 border-dashed border-white/10"></div>}
-                </div>
-            );
+            const poolStrip = <RamiDrawArea count={(t.deck || []).length} discard={topDiscard}
+                canDraw={myTurn && t.turnPhase==='draw'} onDraw={doDraw} />;
             const turnBannerEl = myTurn
                 ? <div role="status" className="rami-turn-status is-active">
                     {t.turnPhase === 'draw' && <span>▶ תורך! משוך אבן מהקופה או מהזריקה</span>}
@@ -10483,24 +10449,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <button onClick={leaveTable} className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 py-3 rounded-2xl font-black border border-white/10">← יציאה מהצפייה</button>
                 </div>;
             return (
-                <div className={`tile-game absolute inset-0 flex flex-col rami-table-bg overflow-hidden ${wide && isSeated ? 'rami-landscape' : ''}`} dir="rtl">
-                    <GameSoundControls compact={wide && isSeated} />
-                    {needRotate && (
-                        <div className="fixed inset-0 z-[300] bg-slate-950/95 backdrop-blur-md flex flex-col items-center justify-center gap-5 p-6 text-center" onClick={() => setNeedRotate(false)}>
-                            <div className="text-6xl" style={{ animation: 'rotateHint 2s ease-in-out infinite' }}>📱</div>
-                            <div className="text-emerald-300 text-2xl font-black">סובב את המכשיר לרוחב</div>
-                            <p className="text-slate-400 text-sm font-bold max-w-xs leading-relaxed">רמי משוחק לרוחב — כך תקבל מעמד עץ רחב עם כל האבנים פרוסות, בדיוק כמו רמיקוב אמיתי.</p>
-                            <button onClick={(e) => { e.stopPropagation(); setNeedRotate(false); }} className="mt-2 text-slate-500 hover:text-white underline text-xs font-bold">המשך בפורטרייט בכל זאת</button>
-                        </div>
-                    )}
-                    {wide && isSeated ? (
-                        <div className="rami-approved-layout">
-                            <div className="rami-felt-frame">
-                            <div className="tile-opponent-row">{oppCards}</div>
-                            <FreeRamiSurface key={arrangement} layoutMemory={layoutMemory} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={false} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'} pile={poolStrip}/>
-                            </div>
+                <div className={`tile-game absolute inset-0 flex flex-col rami-table-bg overflow-hidden ${isSeated ? 'rami-landscape closed-room' : ''}`} dir="rtl">
+                    <GameSoundControls compact={isSeated} />
+                    {isSeated ? (
+                        <div className="rami-approved-layout closed-layout">
+                            <ClosedRamiFrame players={oppCards} pool={poolStrip} rack={
+                                <RamiShelfRack slots={[...boardSlots,...rackSlots]} columns={BOARD_COLS} tiles={tileById}
+                                    flashId={flashId} canDiscard={myTurn && t.turnPhase==='discard'} onDiscard={doDiscard}
+                                    onArrange={next=>{setBoardSlots(next.slice(0,BOARD_N));setRackSlots(next.slice(BOARD_N));}} />
+                            } />
                             <div className="tile-action-bar">
-                                <div className={`tile-self-pod ${myTurn ? "is-active" : ""}`}><img src={avatarUrl({...meP,uid:user.uid})} alt="" /><div><strong>{user.username}</strong><small>{myHand.filter(Boolean).length} אבנים</small></div><span className="tile-turn-clock" aria-label={`נותרו ${timeLeft} שניות`}>{timeLeft}</span><div className="rami-action-hint">{turnBannerEl}</div></div>
+                                <RamiPlayerSeat hero name={user.username} avatar={avatarUrl({...meP,uid:user.uid})} count={myHand.filter(Boolean).length}
+                                    active={myTurn} remaining={timeLeft} seconds={turnSecs} onProfile={()=>setProfileUid(user.uid)} />
+                                <div className="rami-action-hint">{turnBannerEl}</div>
                                 <TileSortControls onRuns={sortRuns} onSets={sortSets} onArrange={autoArrange} />
                                 <button onClick={() => doDraw(true)} disabled={!myTurn || t.turnPhase !== 'draw'} className="tile-control tile-control-primary">משוך אבן</button>
                                 <button onClick={doGoOut} disabled={!goOut} className="tile-control tile-control-primary">רד וגמור</button>
@@ -10520,9 +10481,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <div className="shrink-0 px-3 py-1 flex items-center gap-1.5 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>{oppCards}</div>
                             <div className="shrink-0 px-2 pt-1 pb-0.5">{poolStrip}</div>
                             <div className="shrink-0 mx-2 mt-0.5">{turnBannerEl}</div>
-                            <div style={{ touchAction: 'none' }} className={`flex-1 min-h-0 flex flex-col mt-1 overflow-y-auto ${isSeated ? 'rummy-rack' : ''}`}>
-                                {isSeated ? <><TileSortControls onRuns={sortRuns} onSets={sortSets} onArrange={autoArrange}/><FreeRamiSurface key={arrangement} layoutMemory={layoutMemory} boardSlots={boardSlots} rackSlots={rackSlots} columns={BOARD_COLS} tiles={tileById} flashId={flashId} tall={true} onDiscard={doDiscard} canDiscard={myTurn && t.turnPhase==='discard'}/></> : spectatorPanel}
-                            </div>
+                            {spectatorPanel}
                             {actionBar}
                         </>
                     )}
