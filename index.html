@@ -1009,13 +1009,20 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=198"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=207">
+<style>
+.rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
+.rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
+.rk-lobby-nav .rk-app-menu{flex:1;min-width:0;background:transparent}
+.rk-lobby-link:focus-visible{outline:3px solid #ffdb91}
+@media (max-height:480px){.rk-lobby-link{min-height:29px}}
+</style>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p>מתחברים למשחק…</p></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v207';
+        window.__APP_VER = 'v208';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3195,7 +3202,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             // חזרה אוטומטית לשולחן פעיל: אם המשתמש עדיין יושב בשולחן חי (רענן/סגר את
             // האפליקציה באמצע), מחזירים אותו אליו מיד — כולל showdown וטורנירים. פעם אחת לכל טעינה.
-            const rejoinRef = useRef(false);
+            const rejoinRef = useRef(new URLSearchParams(location.search).get('v') === 'lobby');
+            const [lobbyVisit,setLobbyVisit] = useState(0);
+            const returnToLobby = () => {
+                rejoinRef.current = true;
+                setLobbyVisit(n => n + 1);
+                changeView('lobby');
+            };
             useEffect(() => {
                 if (rejoinRef.current) return;
                 const inTableNow = typeof currentView === 'string' && currentView.endsWith('-table');
@@ -3747,8 +3760,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             return (
                 <div className="h-full w-full flex flex-col relative overflow-hidden">
-                    {effUser && activeClub && effUser.status === 'approved' && !inTable && currentView !== 'clubs' && (
-                        <details className="rk-app-menu" key={currentView}><summary aria-label="תפריט המועדון">☰ <span>תפריט המועדון</span></summary>
+                    {effUser && activeClub && effUser.status === 'approved' && !['auth','pending','clubs'].includes(currentView) && <header className="rk-lobby-nav" dir="rtl">
+                        <button className="rk-lobby-link" type="button" onClick={returnToLobby}><span aria-hidden="true">→</span> חזרה ללובי</button>
+                    {!inTable && <details className="rk-app-menu" key={currentView}><summary aria-label="תפריט המועדון">☰ <span>תפריט המועדון</span></summary>
                         <nav onClick={e=>{if(e.target.closest('button,[title],.cursor-pointer'))e.currentTarget.parentElement.open=false;}} className="bg-slate-900/80 backdrop-blur-xl px-3 sm:px-4 py-3 z-40 shrink-0 border-b border-white/5 shadow-xl flex flex-wrap gap-y-2 justify-between items-center">
                             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
                                 {!NO_CLUBS && <button onClick={leaveToClubs} title="החלף קלאב" className="w-10 h-10 rounded-xl bg-slate-800/80 text-emerald-400 border border-emerald-500/30 hover:text-white hover:bg-emerald-700 transition-colors flex items-center justify-center">
@@ -3788,8 +3802,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <h1 className="logo-shine text-lg sm:text-xl font-black tracking-wide sm:tracking-wider text-transparent bg-clip-text bg-gradient-to-l from-emerald-400 via-teal-300 to-emerald-400 leading-tight">RUMMIKUBE</h1>
                                 <p className="text-[10px] text-emerald-400/90 font-black tracking-widest leading-none">🏛️ {clubSettings?.name || activeClub.name} <span className="text-slate-600">· {APP_VER.toUpperCase()}</span></p>
                             </div>
-                        </nav></details>
-                    )}
+                        </nav></details>}
+                    </header>}
 
                     {/* GOD: כפתור הצטרפות-כשחקן — שורה בולטת מתחת לניווט, נעלמת ברגע שאושר */}
                     {isGodUser(dbUser) && effUser && activeClub && !inTable && currentView !== 'clubs' && !(activeMem && typeof activeMem === 'object' && activeMem.status === 'approved') && (
@@ -3820,7 +3834,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         </div>
                     )}
 
-                    <OrientationNudge view={currentView} />
+                    <OrientationNudge view={currentView} onLobby={returnToLobby} />
                     {needPhone && currentView !== 'auth' && ReactDOM.createPortal(
                         <div dir="rtl" className="fixed inset-0 z-[350] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4">
                             <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
@@ -3836,7 +3850,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {currentView === 'auth' && <AuthView />}
                         {currentView === 'clubs' && dbUser && <ClubsView user={dbUser} clubs={clubsList} myMems={myMems} onEnter={enterClub} showToast={showToast} />}
                         {currentView === 'pending' && <PendingView clubName={activeClub?.name} status={(activeMem && typeof activeMem === 'object') ? activeMem.status : 'pending'} onBack={leaveToClubs} />}
-                        {currentView === 'lobby' && activeClub && <LobbyView user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => changeView('rummy-table', t)} onJoinRami={(t) => changeView('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
+                        {currentView === 'lobby' && activeClub && <LobbyView key={lobbyVisit} user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => changeView('rummy-table', t)} onJoinRami={(t) => changeView('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
                         {currentView === 'profile' && activeClub && <ProfileView user={effUser} showToast={showToast} />}
                         {currentView === 'leaders' && activeClub && <LeadersView user={effUser} showToast={showToast} />}
                         {currentView === 'backoffice' && activeClub && canOpenManagement(effUser) && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
@@ -4013,7 +4027,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <button className="rk-btn" onClick={onRename}>✎　שינוי שמות בוטים</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'השבתת בוטים':'הפעלת בוטים'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　חסימת מספר</button>}</section>}
                 {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　חסימת מספר</button>}</>}</section>;
         }
-        function RackRotate({onContinue,onLandscape}){
+        function RackRotate({onContinue,onLandscape,onLobby}){
             return <section className="rk-ui rk-rotate" dir="rtl" role="dialog" aria-modal="true" aria-label="סובבו את הטלפון לרוחב"><div><RackBrand/><h1>סובבו את הטלפון לרוחב</h1><p>למשחק נוח יותר, סובבו את הטלפון לרוחב.</p>
                 <div className="rk-rotate-preview" aria-hidden="true">
                     <i className="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>
@@ -4027,10 +4041,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     </div>
                 </div>
                 <button type="button" autoFocus className="rk-btn rk-cyan" onClick={onLandscape}>שחקו לרוחב</button>
-                <button type="button" className="rk-btn" onClick={onContinue}>המשך לאורך</button></div></section>;
+                <button type="button" className="rk-btn" onClick={onContinue}>המשך לאורך</button>{onLobby && <button type="button" className="rk-btn" onClick={onLobby}>חזרה ללובי</button>}</div></section>;
         }
 
-        function OrientationNudge({view}) {
+        function OrientationNudge({view,onLobby}) {
             const active = view === 'rami-table' || view === 'rummy-table';
             const [show,setShow]=useState(false);
             React.useLayoutEffect(()=>{
@@ -4042,7 +4056,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return () => {window.removeEventListener('rk-choose-orientation',open); leave();};
             },[view]);
             const choose = wide => {window.RKTable.choose(wide,true);setShow(false);};
-            return active && show ? ReactDOM.createPortal(<RackRotate onLandscape={()=>choose(true)} onContinue={()=>choose(false)}/>,document.body):null;
+            return active && show ? ReactDOM.createPortal(<RackRotate onLobby={onLobby} onLandscape={()=>choose(true)} onContinue={()=>choose(false)}/>,document.body):null;
         }
 
         function AuthView() {
