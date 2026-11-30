@@ -3,6 +3,7 @@
     const root = document.documentElement;
     let active = false, landscape = true, lockOwner = 0, generation = 0;
     const landscapeMedia = win.matchMedia?.('(orientation: landscape)');
+    const iPhone = /iPhone|iPod/.test(navigator.userAgent);
     const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const viewport = () => {
@@ -127,6 +128,7 @@
     function enter() {
         active = true;
         root.setAttribute('data-rk-table','');
+        root.toggleAttribute('data-rk-iphone', iPhone);
         win.addEventListener('resize', settledSync);
         win.visualViewport?.addEventListener('resize', settledSync);
         landscapeMedia?.addEventListener?.('change', settledSync);
@@ -138,6 +140,7 @@
             stopPreview?.();
             active = false;
             root.removeAttribute('data-rk-table');
+            root.removeAttribute('data-rk-iphone');
             ++generation;
             release();
             sync();
@@ -156,5 +159,5 @@
         return sideways() && r ? {left:r.top, right:r.bottom, top:viewport().w-r.right,
             bottom:viewport().w-r.left, width:r.height, height:r.width} : r;
     }
-    win.RKTable = {enter, choose, canExpand, expand, exitExpanded, previewTile, width, height, point, rect, mobile};
+    win.RKTable = {enter, choose, canExpand, expand, exitExpanded, previewTile, width, height, point, rect, mobile, iPhone};
 })(window);

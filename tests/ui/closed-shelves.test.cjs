@@ -115,5 +115,24 @@ function Game(){const [slots,setSlots]=React.useState(['a','b','c',null,'x',null
  await holdPair([10,10,10],['orange','red','black'],'right',true);
  await holdPair([4,5,6],['red','red','red'],'right',true);
  await holdPair([4,5,6],['red','blue','red'],'left',false);
+ // On iPhone the wooden lip below the last row must still accept the tile.
+ w.RKTable.iPhone=true; w.inkOf=color=>color;
+ await React.act(()=>root.render(React.createElement(Game,{key:'iphone'})));
+ const rack=w.document.querySelector('.closed-rack');
+ rack.getBoundingClientRect=()=>({left:0,right:700,top:0,bottom:208,width:700,height:208});
+ rack.querySelectorAll('.closed-shelf-row').forEach((row,i)=>{
+   row.getBoundingClientRect=()=>({left:0,right:700,width:700,top:i*100,bottom:(i+1)*100});
+ });
+ const fire=(node,type,x,y)=>{
+   const e=new w.Event(type,{bubbles:true,cancelable:true});
+   Object.assign(e,{pointerId:2,pointerType:'touch',clientX:x,clientY:y,isPrimary:true,button:0});
+   node.dispatchEvent(e);
+ };
+ await React.act(()=>fire(tile('x'),'pointerdown',450,50));
+ await React.act(()=>fire(rack,'pointermove',550,220));
+ assert.equal(rack.querySelector('[data-landing]').dataset.slot,'12');
+ await React.act(()=>fire(rack,'pointerup',550,220));
+ assert.equal(index('x'),12);
+ assert.deepEqual(discarded,['c']);
  await React.act(()=>root.unmount());w.close();console.log('PASS: 777 snaps onto one shelf, tile edges insert between neighbors, pointer cancellation is lossless, and only tapping discards');
 })().catch(e=>{console.error(e);w.close();process.exitCode=1;});
