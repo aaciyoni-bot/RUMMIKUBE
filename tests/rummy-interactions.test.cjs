@@ -92,10 +92,10 @@ test('turn change during a drag cancels the stale move',async()=>{
 });
 test('observer attaches once the loading screen is replaced by the board',()=>{
   let node=null, observed=0, deps;
-  const ctx={loading:true,document:{getElementById:()=>node},ResizeObserver:class{observe(){observed++;}disconnect(){}},setFeltSize:()=>{},useEffect:(fn,d)=>{deps=d;fn();}};
+  const ctx={loading:false,tableState:{phase:'waiting'},tableDocId:'test',document:{getElementById:()=>node},ResizeObserver:class{observe(){observed++;}disconnect(){}},setFeltSize:()=>{},useEffect:(fn,d)=>{deps=d;fn();}};
   const from=html.lastIndexOf('            useEffect(() => {',html.indexOf('const ro = new ResizeObserver'));
   const to=html.indexOf('\n\n',from);
-  const code=html.slice(from,to);vm.runInNewContext(code,ctx);const first=deps.slice();node={};ctx.loading=false;
+  const code=html.slice(from,to);vm.runInNewContext(code,ctx);const first=deps.slice();node={clientWidth:400,clientHeight:200};ctx.tableState.phase='playing';
   // React reruns an effect only when its declared dependencies change.
   ctx.useEffect=(fn,d)=>{if(d.some((v,i)=>!Object.is(v,first[i])))fn();};vm.runInNewContext(code,ctx);
   assert.equal(observed,1);
