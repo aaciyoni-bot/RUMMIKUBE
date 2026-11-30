@@ -2,17 +2,36 @@
 (function (win) {
     const root = document.documentElement;
     let active = false, landscape = true, lockOwner = 0, generation = 0;
-    const sideways = () => root.hasAttribute('data-rk-sideways');
+    const landscapeMedia = win.matchMedia?.('(orientation: landscape)');
+    const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const viewport = () => {
+        const visual = win.visualViewport;
+        if (appleTouch && visual && Math.abs(visual.scale - 1) < 0.01 && visual.width && visual.height) {
+            return {w:visual.width, h:visual.height};
+        }
+        return {w:win.innerWidth, h:win.innerHeight};
+    };
+    // Safari can dispatch orientationchange before either viewport finishes resizing.
+    const sideways = () => root.hasAttribute('data-rk-sideways') && !landscapeMedia?.matches;
     const mobile = () => Math.min(win.innerWidth, win.innerHeight) < 1000 &&
         (navigator.maxTouchPoints > 0 || win.matchMedia?.('(pointer: coarse)').matches);
-    const width = () => sideways() ? win.innerHeight : win.innerWidth;
-    const height = () => sideways() ? win.innerWidth : win.innerHeight;
+    const width = () => sideways() ? viewport().h : viewport().w;
+    const height = () => sideways() ? viewport().w : viewport().h;
+    let settleTimer,frame, lastSize='';
     function sync() {
-        const rotate = active && landscape && mobile() && win.innerHeight > win.innerWidth;
-        if (sideways() !== !!rotate) {
-            root.toggleAttribute('data-rk-sideways', !!rotate);
-            win.dispatchEvent(new Event('rk-table-viewport'));
-        }
+        if (!active) {root.removeAttribute('data-rk-sideways');return;}
+        const {w,h}=viewport();
+        const rotate=!!(landscape && mobile() && h>w && !landscapeMedia?.matches);
+        root.toggleAttribute('data-rk-sideways',rotate);
+        root.style.setProperty('--rk-screen-width',w+'px');
+        root.style.setProperty('--rk-screen-height',h+'px');
+        const size=[w,h,rotate].join('/');
+        if(size!==lastSize){lastSize=size;win.dispatchEvent(new Event('rk-table-viewport'));}
+    }
+    function settledSync(){
+        sync();win.cancelAnimationFrame(frame);win.clearTimeout(settleTimer);
+        frame=win.requestAnimationFrame(sync);settleTimer=win.setTimeout(sync,380);
     }
     const native = () => win.RKNative?.orientation;
     function release() {
@@ -108,9 +127,12 @@
     function enter() {
         active = true;
         root.setAttribute('data-rk-table','');
-        win.addEventListener('resize', sync);
-        win.addEventListener('orientationchange', sync);
-        win.screen.orientation?.addEventListener?.('change', sync);
+        win.addEventListener('resize', settledSync);
+        win.visualViewport?.addEventListener('resize', settledSync);
+        landscapeMedia?.addEventListener?.('change', settledSync);
+        win.addEventListener('pageshow', settledSync);
+        win.addEventListener('orientationchange', settledSync);
+        win.screen.orientation?.addEventListener?.('change', settledSync);
         choose(true);
         return () => {
             stopPreview?.();
@@ -119,15 +141,20 @@
             ++generation;
             release();
             sync();
-            win.removeEventListener('resize', sync);
-            win.removeEventListener('orientationchange', sync);
-            win.screen.orientation?.removeEventListener?.('change', sync);
+            win.removeEventListener('resize', settledSync);
+            win.visualViewport?.removeEventListener('resize', settledSync);
+            landscapeMedia?.removeEventListener?.('change', settledSync);
+            win.removeEventListener('pageshow', settledSync);
+            win.cancelAnimationFrame(frame);win.clearTimeout(settleTimer);lastSize='';
+            root.style.removeProperty('--rk-screen-width');root.style.removeProperty('--rk-screen-height');
+            win.removeEventListener('orientationchange', settledSync);
+            win.screen.orientation?.removeEventListener?.('change', settledSync);
         };
     }
-    function point(x, y) { return sideways() ? {x:y, y:win.innerWidth-x} : {x,y}; }
+    function point(x, y) { return sideways() ? {x:y, y:viewport().w-x} : {x,y}; }
     function rect(r) {
-        return sideways() && r ? {left:r.top, right:r.bottom, top:win.innerWidth-r.right,
-            bottom:win.innerWidth-r.left, width:r.height, height:r.width} : r;
+        return sideways() && r ? {left:r.top, right:r.bottom, top:viewport().w-r.right,
+            bottom:viewport().w-r.left, width:r.height, height:r.width} : r;
     }
     win.RKTable = {enter, choose, canExpand, expand, exitExpanded, previewTile, width, height, point, rect, mobile};
 })(window);
