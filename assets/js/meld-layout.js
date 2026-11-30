@@ -49,6 +49,26 @@
     }
     return {valid,boundaries,groups,combos};
   }
+  // Holding may collect an unfinished pair without counting it as a meld.
+  function heldShelfGroup(slots, columns, tiles, layout, index) {
+    const meld = layout.groups.find(g => g.valid && g.start <= index && index < g.end);
+    if (meld) return meld;
+    const tile = tiles[slots[index]];
+    if (!tile || tile.val === '☻') return null;
+    const first = index - index % columns, end = Math.min(first + columns,slots.length);
+    const loose = i => i >= first && i < end && slots[i] != null && !layout.valid[i] && tiles[slots[i]];
+    let left = index, right = index + 1;
+    while (loose(left-1)?.val === tile.val) left--;
+    while (loose(right)?.val === tile.val) right++;
+    if (right-left > 1) return {start:left,end:right};
+    for (const i of [index-1,index+1]) {
+      const other = loose(i);
+      if (!other || other.color !== tile.color || other.val === '☻') continue;
+      const distance = Math.abs(Number(tile.val)-Number(other.val));
+      if (distance === 1 || distance === 12) return {start:Math.min(index,i),end:Math.max(index,i)+1};
+    }
+    return null;
+  }
   function separate(slots, cols, tiles, validate) {
     const out = slots.slice(), rec = recognize(slots,cols,tiles,validate);
     // Right-to-left insertion preserves earlier indices and existing spacing.
@@ -130,6 +150,58 @@
     }
     return result;
   }
+  // A run's joker has a position on the shelf. The hand validator also accepts
+  // unordered tiles, so validation alone cannot tell which number it represents.
+  function matchesJoker(group, index, moving, tiles, validate, atJoker) {
+    const meld = group.map((id,i) => i === index ? moving : tiles[id]);
+    if (!validate(meld)) return false;
+    const natural = meld.filter(t => t.val !== '☻');
+    if (atJoker && natural.every(t => t.val === moving.val) && meld.length <= 4 &&
+        new Set(natural.map(t => t.color)).size === natural.length) return true;
+    if (natural.length < 2 || natural.some(t => t.color !== moving.color)) return false;
+    // 1 can sit at the low end or directly after 13.
+    const anchors = Number(moving.val) === 1 ? [1,14] : [Number(moving.val)];
+    return anchors.some(anchor => [1,-1].some(step => meld.every((t,i) => {
+      const n = anchor + step * (i - index);
+      return n >= 1 && n <= 14 && (t.val === '☻' || Number(t.val) === (n === 14 ? 1 : n));
+    })));
+  }
+
+  function arrangeOnShelf(slots, from, target, columns, after, tiles, groups, validate) {
+    const moving = tiles[slots[from]];
+    const group = groups.find(g => g.valid && target >= g.start && target < g.end);
+    if (!moving || moving.val === '☻' || !group || from === target)
+      return insertOnShelf(slots,from,target,columns,after);
+
+    const ids = group.ids.filter(id => id !== slots[from]);
+    const neighbor = target + (after ? 1 : -1);
+    const jokers = ids.filter(id => tiles[id].val === '☻');
+    const candidates = [...new Set([slots[target],slots[neighbor],...jokers])].filter(id => jokers.includes(id));
+    for (const joker of candidates) {
+      const index = ids.indexOf(joker);
+      if (ids.length < 3 || !matchesJoker(ids,index,moving,tiles,validate,
+          joker === slots[target] || joker === slots[neighbor])) continue;
+      const result = slots.slice();
+      result[from] = null;
+      result.fill(null,group.start,group.end);
+      ids[index] = slots[from];
+      ids.forEach((id,i) => { result[group.start+i] = id; });
+      // Keep the released joker visibly free, even when the source was directly
+      // beside the run. Prefer its vacated slot when both neighbours are clear.
+      const free = i => result[i] == null &&
+        (i % columns === 0 || result[i-1] == null) &&
+        ((i+1) % columns === 0 || result[i+1] == null);
+      let dest = free(from) ? from : result.findIndex((_,i) => free(i));
+      if (dest < 0) {
+        dest = result.length;
+        result.push(...Array(columns).fill(null));
+      }
+      result[dest] = joker;
+      return result;
+    }
+    return insertOnShelf(slots,from,target,columns,after);
+  }
+
   // Each block is an ordered list of IDs. Prefer its requested gap; omit
   // optional gaps from the end first when keeping them would add a shelf.
   function packShelves(blocks, columns, capacity) {
@@ -254,5 +326,5 @@
     }
     return layout;
   }
-  return {recognize,separate,moveOnShelves,insertOnShelf,packShelves,reflowShelves,sharedBoard,fitSharedBoard};
+  return {recognize,heldShelfGroup,separate,moveOnShelves,insertOnShelf,arrangeOnShelf,packShelves,reflowShelves,sharedBoard,fitSharedBoard};
 });

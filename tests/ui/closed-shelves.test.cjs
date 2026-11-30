@@ -62,5 +62,58 @@ function Game(){const [slots,setSlots]=React.useState(['a','b','c',null,'x',null
  await tensDrop(398,'right');
  await tensDrop(405,'left');
  await tensDrop(405,'left',20);
+ // Dragging the natural red 4 into 2–3–joker–5–6 redeems that joker.
+ async function jokerDrop(order, from, x, expected, {color='red', value=4, cancel=false}={}) {
+   const ids=['two','three','joker','five','six','four'];
+   const values=[2,3,'☻',5,6,value];
+   const tiles=Object.fromEntries(ids.map((id,i)=>[id,{id,val:values[i],color:id==='four'?color:'red'}]));
+   const initial=Array(14).fill(null);
+   order.forEach((id,i)=>initial[i+7]=id);
+   initial[from]='four';
+   function Run(){const [slots,setSlots]=React.useState(initial);return React.createElement(w.Shelf,{slots,columns:7,tiles,canDiscard:true,onDiscard:id=>discarded.push(id),onArrange:setSlots});}
+   await React.act(()=>root.render(React.createElement(Run)));
+   w.document.querySelectorAll('.closed-shelf-row').forEach((row,i)=>{row.getBoundingClientRect=()=>({left:0,right:700,width:700,top:100*i,bottom:100*(i+1)});});
+   await move('four',x,150,{end:cancel?'pointercancel':'pointerup'});
+   assert.equal(w.document.querySelectorAll('[data-tid]').length,6);
+   assert.deepEqual([...w.document.querySelectorAll('.closed-shelf-row')[1].querySelectorAll('[data-tid]')].map(el=>el.dataset.tid),expected);
+   if(!expected.includes('joker')){
+     assert.ok(!tile('joker').hasAttribute('data-meld'));
+     if(from<7)assert.equal(index('joker'),from);
+     assert.ok(expected.every(id=>tile(id).hasAttribute('data-meld')));
+   }
+   assert.deepEqual(discarded,['c']);
+ }
+ const before=['two','three','joker','five','six'], natural=['two','three','four','five','six'];
+ await jokerDrop(before,2,250,natural);
+ await jokerDrop(before,2,305,natural);
+ await jokerDrop(before,2,195,natural);
+ await jokerDrop(['two','three','joker','four','five','six'],10,250,natural);
+ await jokerDrop(before,2,250,before,{cancel:true});
+ await jokerDrop(before,2,250,['two','three','four','joker','five','six'],{color:'blue'});
+ await jokerDrop(before,2,495,[...before,'four'],{value:7});
+ // The loose orange/red tens move together. The black ten past the gap stays put.
+ async function holdPair(values,colors,anchor,paired) {
+   const ids=['left','right','apart'];
+   const tiles=Object.fromEntries(ids.map((id,i)=>[id,{id,val:values[i],color:colors[i]}]));
+   const initial=Array(14).fill(null);initial[2]='left';initial[3]='right';initial[5]='apart';
+   function Pair(){const [slots,setSlots]=React.useState(initial);return React.createElement(w.Shelf,{slots,columns:7,tiles,canDiscard:true,onDiscard:id=>discarded.push(id),onArrange:setSlots});}
+   await React.act(()=>root.render(React.createElement(Pair)));
+   w.document.querySelectorAll('.closed-shelf-row').forEach((row,i)=>{row.getBoundingClientRect=()=>({left:0,right:700,width:700,top:100*i,bottom:100*(i+1)});});
+   const el=tile(anchor);const x=(index(anchor)+.5)*100;
+   await React.act(()=>event(el,'pointerdown',x,50));
+   await React.act(()=>new Promise(r=>setTimeout(r,330)));
+   assert.equal(w.document.querySelectorAll('[data-held]').length,paired?2:1);
+   assert.equal(w.document.querySelectorAll('[data-meld]').length,0,'a held pair is not a completed meld');
+   await React.act(()=>event(el,'pointermove',x,150));await React.act(()=>event(el,'pointerup',x,150));
+   assert.equal(index('apart'),5);assert.equal(index(anchor),anchor==='left'?9:10);
+   if(paired)assert.deepEqual([index('left'),index('right')],[9,10]);
+   else assert.equal(index('right'),3);
+   assert.equal(w.document.querySelectorAll('[data-held]').length,0);
+   assert.deepEqual(discarded,['c']);
+ }
+ await holdPair([10,10,10],['orange','red','black'],'left',true);
+ await holdPair([10,10,10],['orange','red','black'],'right',true);
+ await holdPair([4,5,6],['red','red','red'],'right',true);
+ await holdPair([4,5,6],['red','blue','red'],'left',false);
  await React.act(()=>root.unmount());w.close();console.log('PASS: 777 snaps onto one shelf, tile edges insert between neighbors, pointer cancellation is lossless, and only tapping discards');
 })().catch(e=>{console.error(e);w.close();process.exitCode=1;});

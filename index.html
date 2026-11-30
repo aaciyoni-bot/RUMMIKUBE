@@ -1005,7 +1005,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=207">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=214">
 <script src="assets/js/table-orientation.js?v=198"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
@@ -1023,7 +1023,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v213';
+        window.__APP_VER = 'v214';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1708,7 +1708,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 
     <script src="assets/js/game-audio.js?v=204"></script>
     <script src="assets/js/stone-motion.js?v=205"></script>
-    <script src="assets/js/meld-layout.js?v=6"></script>
+    <script src="assets/js/meld-layout.js?v=7"></script>
     <script src="assets/js/club-ui.js?v=1"></script>
     <script src="assets/js/rami-worker.js?v=1"></script>
 <script type="text/babel">
@@ -9380,8 +9380,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [target, setTarget] = useState(null);
             const lines = Math.ceil(slots.length / columns);
             const layout = window.MeldLayout.recognize(slots, columns, tiles, validateGroup);
+            const placeTile = (from,to) => window.MeldLayout.arrangeOnShelf(slots,from,to.slot,columns,to.edge === 'right',tiles,layout.groups,validateGroup);
             const project = (g, to) => g.count === 1
-                ? window.MeldLayout.insertOnShelf(slots, g.from, to.slot, columns, to.edge === 'right')
+                ? placeTile(g.from,to)
                 : window.MeldLayout.moveOnShelves(slots, g.from, g.count, to.slot, columns);
             const drag = gesture.current;
             const preview = target && !target.pile && drag?.moved ? project(drag,target) : null;
@@ -9406,7 +9407,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 gesture.current = g;
                 window.GameAudio?.play('pick');
                 try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
-                const group = layout.groups.find(m=>m.valid && index>=m.start && index<m.end);
+                const group = window.MeldLayout.heldShelfGroup(slots,columns,tiles,layout,index);
                 g.timer = setTimeout(()=>{
                     if (gesture.current !== g || g.moved) return;
                     g.held = true;
@@ -9478,7 +9479,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         const slides = projectedIndex !== index && Math.floor(projectedIndex / columns) === row;
                         const landing = preview && preview[index] != null && slots.slice(drag.from,drag.from+drag.count).includes(preview[index]);
                         return <div key={column} className="closed-slot" data-slot={index}
-                            data-moving={moving || undefined} data-landing={landing || undefined}
+                            data-moving={moving || undefined} data-held={drag?.held && index >= drag.from && index < drag.from+drag.count || undefined} data-landing={landing || undefined}
                             style={{'--slide':slides ? (projectedIndex - index) * 100 + '%' : undefined, '--deal-delay':dealing ? (column * 22 + row * 45) + 'ms' : undefined}}
                             data-insert={target?.slot === index ? target.edge : undefined}
                             data-target={target && !target.edge && index>=target.slot && index<target.slot+(gesture.current?.count || 1) || undefined}>
@@ -9488,7 +9489,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 onPointerDown={e=>start(e,index)} onPointerMove={move} onPointerUp={finish}
                                 onPointerCancel={clear} onLostPointerCapture={e=>{if(gesture.current?.pointer===e.pointerId)clear();}}
                                 onClick={e=>{if(e.detail===0 && canDiscard)onDiscard(id);}}
-                                onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=window.MeldLayout.insertOnShelf(slots,index,index+arrows[e.key],columns,e.key==="ArrowRight");if(next.some((id,i)=>id!==slots[i])){onArrange(next);window.GameAudio?.play('place');requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
+                                onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=placeTile(index,{slot:index+arrows[e.key],edge:e.key==="ArrowRight"?"right":"left"});if(next.some((id,i)=>id!==slots[i])){onArrange(next);window.GameAudio?.play('place');requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
                                 <RamiTile tile={tile} fill />{id === flashId && <span className="rk-drawn-label">נמשכה</span>}
                             </button>}
                         </div>;
