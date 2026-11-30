@@ -104,6 +104,7 @@ await publish(path+'/priv/human',{cards:[...hand,exposed]});
 assert.equal(w.document.querySelectorAll('[data-tid]').length,15,'private hand arrives first without a duplicate');
 assert.equal(w.document.querySelectorAll('[data-discard-id]').length,0,'the exposed tile has left the pile');
 await publish(path,{...lagTable,turnPhase:'discard',drawnThisTurn:true,discard:[]});
-assert.equal(w.document.querySelectorAll('[data-tid]').length,15);
+assert.equal(w.document.querySelectorAll('[data-tid]').length,14,'the winning discard is automatic');
+assert.equal(moves,2,'draw and go out without pressing Finish');
 console.log('PASS: actual Rami and Rummikub mount, working shared sorting, load retry, tile conservation and pointer cancellation');
 await React.act(async()=>root.unmount());w.close();})().catch(e=>{console.error(e);w.close();process.exitCode=1;});

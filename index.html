@@ -1035,7 +1035,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v220';
+        window.__APP_VER = 'v221';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -8367,6 +8367,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
                     if (actualTarget.startsWith('rack-slot-')) playSnd(tilesToAdd.length > 1 ? 'placeGroup' : 'place');
 
+                    if (isMyTurn && settledId && !newRack.some(Boolean) && !moveError(newBoard, newRack)) {
+                        await submitOnce(() => submitBoard(newBoard, newRack));
+                        return;
+                    }
+
                     if (tableState?.id && isMyTurn && !srvAuth) {
                         // srvAuth: הסידור נשאר מקומי עד ה"סיום תור" (rummyMoveSrv). אין כתיבה מיָדִית.
                         try {
@@ -8609,7 +8614,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     try {
                         const wName = (tableState.players?.[winnerUid] || {}).username || '';
                         await window.fb.updateDoc(window.fb.doc(window.fb.db, "tables", tableState.id), {
-                            phase: 'showdown', winner: winnerUid, board: finalBoard,
+                            phase: 'showdown', winner: winnerUid, board: finalBoard, [`players.${winnerUid}.cards`]: [],
                             lastResults: { winnerName: wName, details: {}, pot: 0, rake: 0, tournament: true },
                             tournament: { ...tableState.tournament, finished: true, tableWinner: winnerUid }
                         });
@@ -8655,46 +8660,46 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const endGame = (finalBoard) => settleWin(user.uid, finalBoard);
 
             /* ---------- סיום תור ---------- */
-            const moveError = () => {
-                if (!isBoardValid) return "הלוח לא תקין! ודא שכל הסדרות חוקיות (מינימום 3 אבנים)";
+            const moveError = (playedBoard = board, remainingRack = rack) => {
+                if (!(playedBoard === board ? isBoardValid : playedBoard.every(group => validateGroup(group.tiles)))) return "הלוח לא תקין! ודא שכל הסדרות חוקיות (מינימום 3 אבנים)";
 
                 // שימור אבנים: כל אבן שהייתה על השולחן בתחילת התור חייבת להיות עליו גם בסופו.
                 // בדיקת הכמות לבדה (למטה) לא תופסת החלפת אבן לוח באבן מגש.
-                const boardIds = new Set(board.flatMap(g => g.tiles.map(t => t.id)));
+                const boardIds = new Set(playedBoard.flatMap(g => g.tiles.map(t => t.id)));
                 const missingCnt = startTurnBoard.flatMap(g => g.tiles).filter(t => !boardIds.has(t.id)).length;
                 if (missingCnt > 0) return `חסרות ${missingCnt} אבנים שהיו על השולחן - אבני השולחן חייבות להישאר עליו. לחץ "בטל" וסדר מחדש.`;
 
-                const activeRackCount = rack.filter(Boolean).length;
+                const activeRackCount = remainingRack.filter(Boolean).length;
                 if (activeRackCount >= startTurnRackCount) return "לא הורדת אף אבן! אם אין לך מה לשחק, עליך למשוך אבן מהקופה.";
 
                 if (!hasDropped) {
                     const untouched = startTurnBoard.every(sg => {
-                        const cur = board.find(g => g.id === sg.id);
+                        const cur = playedBoard.find(g => g.id === sg.id);
                         if (!cur || cur.tiles.length !== sg.tiles.length) return false;
                         const ids = new Set(cur.tiles.map(t => t.id));
                         return sg.tiles.every(t => ids.has(t.id));
                     });
                     if (!untouched) return 'לפני הורדה ראשונה אסור לשנות את אבני השולחן הקיימות. לחץ "בטל" ופתח סדרות חדשות משלך.';
-                    const newGroups = board.filter(g => !startIdsSet.has(g.id));
+                    const newGroups = playedBoard.filter(g => !startIdsSet.has(g.id));
                     const dropValue = newGroups.reduce((s, g) => s + groupPoints(g.tiles), 0);
                     if (dropValue < FIRST_MELD_MIN) return `יש צורך ב-${FIRST_MELD_MIN} נקודות לפחות להורדה ראשונה (הורדת רק ${dropValue}).`;
                 }
 
                 return null;
             };
-            const submitBoard = async () => {
-                const activeRackCount = rack.filter(Boolean).length;
+            const submitBoard = async (playedBoard = board, remainingRack = rack) => {
+                const activeRackCount = remainingRack.filter(Boolean).length;
                 if (srvAuth) {
                     // מצב שרת-מלא: השרת מאמת את המהלך (שימור-אבנים, קבוצות, הורדה-ראשונה) ומחייב.
                     // הלוח כבר מוצג מקומית, אז אין תחושת-השהיה. מנצח → קודם מחייבים ואז מסדרים כסף.
-                    await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard: board, newRack: rack, expectedTurn:tableState.turnStartedAt });
+                    await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard: playedBoard, newRack: remainingRack, expectedTurn:tableState.turnStartedAt });
                     rememberIdle(0);
-                    if (activeRackCount === 0) await endGame(board);
+                    if (activeRackCount === 0) await endGame(playedBoard);
                     else playSnd('check');
                     return;
                 }
 
-                if (activeRackCount === 0) { await endGame(board); return; }
+                if (activeRackCount === 0) { await endGame(playedBoard); return; }
 
                 const uids = Object.keys(tableState.players).sort();
                 const nextTurn = uids[(uids.indexOf(user.uid) + 1) % uids.length];
@@ -8703,7 +8708,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const snap = await tx.get(ref);
                     const tbl = snap.exists() && snap.data();
                     if (!tbl || tbl.phase !== 'playing' || tbl.currentTurn !== user.uid || tbl.turnStartedAt !== tableState.turnStartedAt || tbl.openFinish?.turn === tbl.turnStartedAt) return;
-                    tx.update(ref, {board, [`players.${user.uid}.cards`]: rack, [`players.${user.uid}.hasDropped`]: true, [`players.${user.uid}.missed`]: 0, currentTurn: nextTurn, turnStartedAt: Date.now(), turnSnapBoard: JSON.parse(JSON.stringify(board)), turnSnapRack: [...((tbl.players?.[nextTurn] || {}).cards || [])]});
+                    tx.update(ref, {board:playedBoard, [`players.${user.uid}.cards`]: remainingRack, [`players.${user.uid}.hasDropped`]: true, [`players.${user.uid}.missed`]: 0, currentTurn: nextTurn, turnStartedAt: Date.now(), turnSnapBoard: JSON.parse(JSON.stringify(playedBoard)), turnSnapRack: [...((tbl.players?.[nextTurn] || {}).cards || [])]});
                 });
                 playSnd('check'); // שתי נקישות עץ - התור נסגר
             };
@@ -9972,10 +9977,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             const ref = window.fb.doc(window.fb.db, "tables", t.id);
                             const snap = await tx.get(ref); if (!snap.exists()) return;
                             const cur = snap.data();
-                            if (cur.currentTurn !== user.uid || cur.phase !== 'playing') return;
+                            if (cur.currentTurn !== user.uid || cur.phase !== 'playing' || cur.turnPhase !== 'discard' || cur.turnStartedAt !== t.turnStartedAt || cur.settlePending) return;
                             const hand = ((cur.players[user.uid] || {}).cards || []).filter(Boolean);
                             const idx = hand.findIndex(x => x.id === go.discard.id);
-                            const final = idx >= 0 ? hand.slice(0, idx).concat(hand.slice(idx + 1)) : hand;
+                            if (idx < 0 || hand.length !== 15) return;
+                            const final = hand.slice(0, idx).concat(hand.slice(idx + 1));
+                            if (!bestPartition(final).complete) return;
                             const cur2 = { ...cur, players: { ...cur.players, [user.uid]: { ...cur.players[user.uid], cards: final } } };
                             const { upd, eliminatedUid } = ramiTourResolve(cur2, user.uid);
                             upd[`players.${user.uid}.cards`] = final;
@@ -9991,21 +9998,33 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         setOptim({ tableId: tableDocId, previousTop: livePile[livePile.length - 1]?.id, removeId: go.discard.id, addToDiscard: go.discard }); // תצוגה מיָדִית של הירידה
                         await sendTurn('ramiGoOutSrv', {tileId:go.discard.id});
                     } else {
-                        await window.fb.runTransaction(window.fb.db, async (tx) => {
+                        const ready = await window.fb.runTransaction(window.fb.db, async (tx) => {
                             const ref = window.fb.doc(window.fb.db, "tables", t.id);
                             const snap = await tx.get(ref); if (!snap.exists()) return;
                             const cur = snap.data();
-                            if (cur.currentTurn !== user.uid || cur.phase !== 'playing') return;
+                            if (cur.currentTurn !== user.uid || cur.phase !== 'playing' || cur.turnPhase !== 'discard' || cur.turnStartedAt !== t.turnStartedAt || cur.settlePending) return;
                             const hand = ((cur.players[user.uid] || {}).cards || []).filter(Boolean);
                             const idx = hand.findIndex(x => x.id === go.discard.id);
-                            const final = idx >= 0 ? hand.slice(0, idx).concat(hand.slice(idx + 1)) : hand;
+                            if (idx < 0 || hand.length !== 15) return;
+                            const final = hand.slice(0, idx).concat(hand.slice(idx + 1));
+                            if (!bestPartition(final).complete) return;
                             tx.update(ref, { [`players.${user.uid}.cards`]: final, discard: [...(cur.discard || []), go.discard], settlePending: user.uid });
+                            return true;
                         });
-                        await window.fb.httpsCallable(window.fb.functions, 'ramiSettle')({ tableId: t.id, winnerUid: user.uid });
+                        if (ready) await window.fb.httpsCallable(window.fb.functions, 'ramiSettle')({ tableId: t.id, winnerUid: user.uid });
                     }
                 } catch (e) { showToast(fnErr(e), "error"); }
                 finally { goOutRef.current = false; }
             };
+
+            const automaticWin = useRef(null);
+            useEffect(() => {
+                if (!canDiscardFromHand || !goOut || t.phase !== 'playing') return;
+                const key = serverTurnKey + '|' + handKey;
+                if (automaticWin.current === key) return;
+                automaticWin.current = key;
+                void doGoOut();
+            }, [canDiscardFromHand, goOut, t?.phase, serverTurnKey, handKey]);
 
             // טורניר: קידום היד הבאה — יד חדשה לחיים שנותרו, או סימון מנצח-שולחן אם נשאר אחד.
             // מריץ המנהיג בשולחן (isBotDriver) אחרי הצגת התוצאה.

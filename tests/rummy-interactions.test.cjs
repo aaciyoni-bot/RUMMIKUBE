@@ -18,6 +18,8 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
     longPressTimer: {current:null}, tableState: {id:'test', currentTurn:'me', turnStartedAt:10, phase:'playing'},
     user:{uid:'me'}, hasDropped:true, srvAuth:true, startIdsSet:new Set(), startRackIds:new Set(board.flatMap(g => g.tiles.map(t=>t.id))),
     startTurnRack:rack, startTurnBoard:board, boardScale:1, hoverTarget:null, settleTmRef:{current:null},
+    moveError: groups => groups.every(group => ctx.validateGroup(group.tiles)) ? null : 'invalid',
+    submitOnce: action => action(), submitBoard: async () => updates.push('win'),
     liveRef:{current:null}, FIRST_MELD_MIN:30,
     setRack: v=>{ctx.rack=v; updates.push('rack');}, setBoard:v=>{ctx.board=v; updates.push('board');},
     setDragData:v=>{ctx.dragData=v;}, setHoverTarget:v=>{ctx.hoverTarget=v;}, setInsertHint:()=>{},
@@ -173,7 +175,7 @@ test('expiry commits a legal drop exactly once and draws one penalty on an untou
       rack:mode==='untouched'?original:[original[3]],isBoardValid:mode!=='illegal',board:mode==='untouched'?[]:[{id:'g',tiles:original.slice(0,3)}],hasDropped:true,
       startTurnBoard:[],startTurnRackCount:4,startTurnRack:original,submittedTurn:{current:null},turnActedRef:{current:null},timeoutAction:end,
       submitBoard:async()=>calls.push('move'),drawAndPass:async penalty=>calls.push(penalty?'penalty':'draw'),React:{useLayoutEffect:fn=>fn()},flashError:()=>{},showToast:()=>{}};
-    vm.runInNewContext(extract('const moveError = () => {','const submitBoard = async')+
+    vm.runInNewContext(extract('const moveError = (','const submitBoard = async')+
       extract('const submitOnce = async action','const handleNewRound = async')+';this.finish=handleEndTurn;',ctx);
     await Promise.all([end.current(),end.current(),ctx.finish()]);
     assert.deepEqual(calls,[mode==='legal'?'move':'penalty']);
