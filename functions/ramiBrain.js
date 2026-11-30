@@ -293,7 +293,12 @@
     function candidates(hand15) {
       var p = bestPartition(hand15);
       var out = [];
-      var push = function (t) { out.push({ drop: t, rest: hand15.filter(function (x) { return x !== t; }) }); };
+      // Winning discards are checked separately, before any candidate is played.
+      var hasNumber = hand15.some(function (t) { return !isJ(t); });
+      var push = function (t) {
+        if (hasNumber && isJ(t)) return;
+        out.push({ drop: t, rest: hand15.filter(function (x) { return x !== t; }) });
+      };
       p.leftover.forEach(push);
       for (var i = 0; i < p.melds.length; i++) {
         var m = p.melds[i];
