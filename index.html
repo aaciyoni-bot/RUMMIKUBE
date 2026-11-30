@@ -1013,8 +1013,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=214">
-<script src="assets/js/table-orientation.js?v=217"></script>
+<link rel="stylesheet" href="assets/css/rami-table.css?v=219">
+<script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
 <link rel="stylesheet" href="assets/css/club-blue.css?v=217">
@@ -1035,7 +1035,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v218';
+        window.__APP_VER = 'v219';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -9275,6 +9275,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const rack = useRef(null);
             const gesture = useRef(null);
             const [target, setTarget] = useState(null);
+            const iphone = window.RKTable.iPhone;
             const lines = Math.ceil(slots.length / columns);
             const layout = window.MeldLayout.recognize(slots, columns, tiles, validateGroup);
             const placeTile = (from,to) => window.MeldLayout.arrangeOnShelf(slots,from,to.slot,columns,to.edge === 'right',tiles,layout.groups,validateGroup);
@@ -9301,10 +9302,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const start = (e,index) => {
                 if (gesture.current || e.isPrimary === false || (e.button != null && e.button !== 0)) return;
                 const g = {pointer:e.pointerId, x:e.clientX, y:e.clientY, index, from:index, count:1, moved:false, held:false, lifted:[]};
+                g.phoneTouch = iphone && e.pointerType === 'touch';
+                if (g.phoneTouch) e.preventDefault();
                 gesture.current = g;
                 if (e.pointerType==='touch') window.RKTable.previewTile(e,tiles[slots[index]],inkOf(tiles[slots[index]].color));
                 window.GameAudio?.play('pick');
-                try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+                try { (g.phoneTouch ? rack.current : e.currentTarget).setPointerCapture(e.pointerId); } catch (_) {}
                 const group = window.MeldLayout.heldShelfGroup(slots,columns,tiles,layout,index);
                 g.timer = setTimeout(()=>{
                     if (gesture.current !== g || g.moved) return;
@@ -9321,11 +9324,26 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (rect?.width && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return {pile:true};
                 }
                 const rows = rack.current.querySelectorAll('.closed-shelf-row');
+                let nearest = -1, distance = Infinity;
+                if (g.phoneTouch) {
+                    // The lower lip and the gap between shelves are part of the wooden rack.
+                    // Keep a short touch margin beneath it for an obscured fingertip.
+                    const box = window.RKTable.rect(rack.current.getBoundingClientRect());
+                    const margin = Math.min(40, box.height / lines * .55);
+                    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom + margin) {
+                        rows.forEach((row,i) => {
+                            const r = window.RKTable.rect(row.getBoundingClientRect());
+                            const gap = Math.max(r.top-y,y-r.bottom,0);
+                            if (gap < distance) { distance=gap; nearest=i; }
+                        });
+                    }
+                }
                 for (let i=0; i<rows.length; i++) {
                     const rect = window.RKTable.rect(rows[i].getBoundingClientRect());
-                    if (rect.width<=0 || x<rect.left || x>rect.right || y<rect.top || y>rect.bottom) continue;
+                    if (rect.width<=0) continue;
+                    if (nearest>=0 ? i!==nearest : (x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)) continue;
                     const position = (x-rect.left) / rect.width * columns;
-                    const fingerColumn = Math.min(columns-1, Math.floor(position));
+                    const fingerColumn = Math.max(0, Math.min(columns-1, Math.floor(position)));
                     const slot = i*columns + Math.max(0, Math.min(columns-g.count, fingerColumn-(g.index-g.from)));
                     if (g.count === 1 && slots[slot] != null && slot !== g.from) {
                         return {slot, edge:position - fingerColumn > .5 ? 'right' : 'left'};
@@ -9368,7 +9386,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } else if (!moved && !g.held && canDiscard) onDiscard(slots[g.index]);
             };
             const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns};
-            return <div className="closed-rack" data-drop-on-pile={target?.pile || undefined} data-preview={preview ? true : undefined} data-dealing={dealing || undefined} ref={rack} style={{'--cols':columns,'--shelves':lines}} aria-label="המדפים שלי">
+            return <div className="closed-rack" data-drop-on-pile={target?.pile || undefined} data-preview={preview ? true : undefined} data-dealing={dealing || undefined} ref={rack}
+                onContextMenu={iphone ? e=>e.preventDefault() : undefined}
+                onPointerMove={iphone ? move : undefined} onPointerUp={iphone ? finish : undefined}
+                onPointerCancel={iphone ? clear : undefined}
+                onLostPointerCapture={iphone ? e=>{if(e.target===rack.current && gesture.current?.pointer===e.pointerId)clear();} : undefined}
+                style={{'--cols':columns,'--shelves':lines}} aria-label="המדפים שלי">
                 {Array.from({length:lines},(_,row)=><div key={row} className="closed-shelf-track"><div className="closed-shelf-row" dir="ltr">
                     {Array.from({length:columns},(_,column)=>{
                         const index=row*columns+column, id=slots[index], tile=tiles[id];
@@ -9384,8 +9407,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             {tile && <button type="button" data-tid={id} data-meld={layout.valid[index] || undefined}
                                 data-meld-start={layout.boundaries[index] || undefined} data-drawn={id===flashId || undefined}
                                 aria-label={tile.val + (id === flashId ? ', נמשכה' : '') + (layout.valid[index] ? ', בסדרה' : '')}
-                                onPointerDown={e=>start(e,index)} onPointerMove={move} onPointerUp={finish}
-                                onPointerCancel={clear} onLostPointerCapture={e=>{if(gesture.current?.pointer===e.pointerId)clear();}}
+                                onPointerDown={e=>start(e,index)} onPointerMove={iphone ? undefined : move} onPointerUp={iphone ? undefined : finish}
+                                onPointerCancel={iphone ? undefined : clear} onLostPointerCapture={iphone ? undefined : e=>{if(gesture.current?.pointer===e.pointerId)clear();}}
                                 onClick={e=>{if(e.detail===0 && canDiscard)onDiscard(id);}}
                                 onKeyDown={e=>{if(!(e.key in arrows))return;e.preventDefault();const next=placeTile(index,{slot:index+arrows[e.key],edge:e.key==="ArrowRight"?"right":"left"});if(next.some((id,i)=>id!==slots[i])){onArrange(next);window.GameAudio?.play('place');requestAnimationFrame(()=>rack.current?.querySelector('[data-slot="'+next.indexOf(id)+'"] button')?.focus());}}}>
                                 <RamiTile tile={tile} fill />{id === flashId && <span className="rk-drawn-label">נמשכה</span>}
