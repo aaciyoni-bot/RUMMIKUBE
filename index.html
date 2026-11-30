@@ -1008,7 +1008,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/rami-table.css?v=207">
 <script src="assets/js/table-orientation.js?v=198"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
-<link rel="stylesheet" href="assets/css/design-preview.css?v=209b">
+<link rel="stylesheet" href="assets/css/design-preview.css?v=210">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1022,7 +1022,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v209';
+        window.__APP_VER = 'v210';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3317,6 +3317,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         const guestNum = (window.__guestNumber || '').trim();
                         window.__guestName = ''; window.__guestNumber = '';
                         const newUser = {
+                            joinedAt: Date.now(),
                             username: guestName || user.displayName || ((isGuest ? 'אורח ' : 'שחקן ') + pid.slice(0, 3)), email: email,
                             isGuest: isGuest,
                             role: isSuper ? ROLES.SUPER_ADMIN : ROLES.PLAYER,
@@ -3982,24 +3983,35 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             m:[11,'gold'],n:[13,'gold'],o:[12,'gold'],p:[5,'blue'],q:['★','black'],r:[7,'blue'],
             s:[6,'blue'],t:[6,'gold'],u:[6,'red'],v:[6,'black'],x:[9,'black'],y:[11,'red'],z:[12,'red']
         };
+        const guidedOpenTiles = {
+            a:[4,'red'], b:[5,'red'], c:[6,'red'], d:[8,'red'], e:[8,'black'], f:[8,'gold'],
+            g:[6,'blue'], h:[8,'blue'], i:[12,'black'], j:[5,'gold'], k:[6,'gold'], l:[8,'gold'],
+            m:[11,'red'], n:[13,'red'], o:[12,'red'], p:[10,'black'], q:['★','black'], r:[11,'black'],
+            s:[7,'blue'], t:[7,'red'], u:[7,'black'], v:[7,'gold'], w:[13,'black']
+        };
         const guidedOpen = [
-            {cmd:'sets',msg:'לחצו על 777 כדי להצמיד את שלוש אבני ה־10.'},
-            {pieces:'abc',to:'opening',msg:'הניחו את שלוש אבני ה־10 במסגרת המוארת. יחד הן שוות 30 נקודות לפתיחה.'},
-            {cmd:'finish',msg:'לחצו על סיום תור כדי לאשר את הפתיחה.'},
-            {wait:true,msg:'התור של נועה. שימו לב לג׳וקר ברצף הכחול.'},
-            {cmd:'runs',msg:'לחצו על 789 כדי לסדר את הרצפים במגש.'},
-            {pieces:'s',to:'bridge',msg:'העבירו את ה־6 הכחול מהרביעייה אל הג׳וקר. שלושת ה־6 שנותרו הם קבוצה חוקית.'},
-            {pieces:'def',to:'blue',msg:'הניחו את הרצף הכחול 2–3–4 במסגרת החדשה.'},
-            {pieces:'q',to:'blue',msg:'צרפו את הג׳וקר שהתפנה לקצה הרצף הכחול. הוא משלים אותו בתור 5.'},
-            {pieces:'ghi',to:'red',msg:'הניחו את הרצף האדום 8–9–10.'},
-            {pieces:'jkl',to:'black',msg:'הניחו את הרצף השחור 1–2–3.'},
-            {cmd:'finish',msg:'כל הסדרות חוקיות. לחצו על סיום תור.'},
-            {wait:true,msg:'נועה מושכת אבן. במגש שלכם נשארו 11 ו־13 כתומים.'},
-            {cmd:'draw',msg:'חסר 12 כתום. משכו אבן מהקופה.'},
-            {wait:true,msg:'משכתם 12 כתום. האבן החדשה מסומנת במגש בזמן התור של נועה.'},
-            {cmd:'runs',msg:'סדרו את שלוש האבנים האחרונות לפי רצף.'},
-            {pieces:'mon',to:'last',msg:'הניחו את הרצף הכתום 11–12–13 על הלוח.'},
-            {cmd:'finish',msg:'המגש ריק. לחצו על סיום תור כדי לסיים את המשחק.'}
+            {wait:true,msg:'נועה משחקת ראשונה. חכו לתור שלכם.'},
+            {cmd:'runs',msg:'התור שלכם. לחצו על 789 כדי לסדר את האבנים לפי רצפים.'},
+            {pieces:'abc',to:'start',msg:'לחצו לחיצה ממושכת על ה־4 האדום וגררו את הרצף 4–5–6 לשולחן. אפשר גם לבחור בהקשה ואז להקיש על מקום ההנחה.'},
+            {cmd:'next',msg:'הרצף שווה 15 נקודות. בפתיחה צריך לפחות 30 נקודות מהמדף שלכם באותו תור. נוסיף גם קבוצה.'},
+            {cmd:'sets',msg:'לחצו על 777 כדי לסדר את האבנים לפי קבוצות של אותו מספר.'},
+            {pieces:'def',to:'opening',msg:'החזיקו אבן 8 מסומנת והניחו את שלוש השמיניות יחד על הלוח. כעת שווי הפתיחה הוא 39 נקודות.'},
+            {cmd:'finish',msg:'הפתיחה חוקית. לחצו על סיום תור.'},
+            {wait:true,msg:'חכו לתור שלכם. נועה מניחה רביעיית שביעיות.'},
+            {cmd:'next',msg:'אחרי הפתיחה מותר להזיז אבנים שכבר על הלוח. בסוף התור כל הסדרות צריכות להיות חוקיות.'},
+            {pieces:'s',to:'anchor',msg:'הפרידו את ה־7 הכחול מהרביעייה. גררו אותו למקום פנוי בשולחן. שלוש השביעיות האחרות נשארות קבוצה.'},
+            {pieces:'g',to:'anchor',side:'left',msg:'הניחו את ה־6 הכחול מהמגש משמאל ל־7 הכחול.'},
+            {pieces:'h',to:'anchor',msg:'הניחו את ה־8 הכחול מימין ל־7 כדי להשלים את הרצף.'},
+            {cmd:'next',msg:'יצרתם רצף חדש בעזרת אבן מהלוח. עכשיו נשחרר ג׳וקר.'},
+            {pieces:'i',to:'bridge',replace:'q',msg:'ברצף השחור הג׳וקר עומד במקום 12. הניחו עליו את ה־12 השחור מהמגש.'},
+            {pieces:'jk',to:'free',side:'left',msg:'החזיקו את ה־5 הכתום והניחו את 5–6 יחד משמאל לג׳וקר שהתפנה. הג׳וקר משלים את הרצף בתור 7.'},
+            {pieces:'l',to:'free',msg:'הניחו את ה־8 הכתום מימין לג׳וקר.'},
+            {cmd:'finish',msg:'כל הסדרות על הלוח חוקיות. לחצו על סיום תור.'},
+            {wait:true,msg:'התור של נועה. על המדף שלכם נשארו 11 ו־13 אדומים.'},
+            {cmd:'draw',msg:'אין מהלך זמין. הקישו על קופת האבנים כדי למשוך אבן.'},
+            {wait:true,msg:'משכתם 12 אדום. הוא מסומן על המדף. חכו לתור שלכם.'},
+            {cmd:'runs',msg:'התור שלכם. לחצו על 789 כדי לסדר את שלוש האבנים האחרונות.'},
+            {pieces:'mon',to:'last',msg:'הניחו את הרצף האדום 11–12–13 על השולחן כדי לסיים את המשחק.'}
         ];
         const guidedClosed = [
             {cmd:'runs',msg:'ברמי סגור הסדרות נשארות על המדפים שלכם. לחצו על 789 לסידור.'},
@@ -4011,29 +4023,41 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             {pieces:'c',to:'out',msg:'בחרו את ה־10 הכתום כאבן הסיום. 14 האבנים האחרות ייחשפו יחד.'}
         ];
         function lessonPosition(closed, step) {
-            let rack=(closed?'mjnxkdhfegilyz':'mjadgknebhlifc').split(''), groups={}, drawn='';
             const script=closed?guidedClosed:guidedOpen;
-            for(const turn of script.slice(0,step)) {
-                if(turn.cmd==='sets') rack='abcdefghijk lmn'.replace(/ /g,'').split('');
-                if(turn.cmd==='runs') {
-                    const order=closed?'jkl def ghiyz mon xc':'def ghi jkl mon';
-                    const keys=order.replace(/ /g,'');rack.sort((a,b)=>keys.indexOf(a)-keys.indexOf(b));
+            let rack=(closed?'mjnxkdhfegilyz':'mjadgknebhlifc').split('');
+            const groups={};
+            let drawn='';
+            for(const turn of script.slice(0,step)){
+                if(turn.wait && !closed){
+                    if(!groups.bridge)groups.bridge=['p','r','q','w'];
+                    else if(!groups.sevens)groups.sevens=['s','t','u','v'];
                 }
-                if(turn.wait && !closed && !groups.bridge) {groups.bridge=['p','q','r'];groups.sixes=['s','t','u','v'];}
-                if(turn.cmd==='draw') {drawn=closed&&rack.includes('o')?'c':'o';rack.push(drawn);}
-                if(turn.pieces) {
-                    const moving=turn.pieces.split('');
-                    rack=rack.filter(id=>!moving.includes(id));
-                    for(const key of Object.keys(groups)) groups[key]=groups[key].filter(id=>!moving.includes(id));
-                    if(turn.to==='bridge') {groups.bridge=['p','s','r'];groups.free=['q'];}
-                    else groups[turn.to]=[...(groups[turn.to]||[]),...moving];
+                if(turn.cmd==='runs'||turn.cmd==='sets'){
+                    const order=closed?'jkldefghiyzmonxc':turn.cmd==='sets'?'defghijklabcmon':'abcghjklidefmon';
+                    rack.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
                 }
+                if(turn.cmd==='draw'){
+                    drawn=closed && rack.includes('o')?'c':'o';
+                    rack.push(drawn);
+                }
+                if(!turn.pieces)continue;
+                const moving=turn.pieces.split('');
+                rack=rack.filter(id=>!moving.includes(id));
+                for(const key of Object.keys(groups))groups[key]=groups[key].filter(id=>!moving.includes(id));
+                const dest=groups[turn.to]||[];
+                if(turn.replace){
+                    dest.splice(dest.indexOf(turn.replace),1,...moving);
+                    groups.free=[turn.replace];
+                }else groups[turn.to]=turn.side==='left'?[...moving,...dest]:[...dest,...moving];
             }
             return {rack,groups,drawn};
         }
         function GuidedTable({mode,onExit}) {
             const closed=mode==='closed',script=closed?guidedClosed:guidedOpen;
             const [index,setIndex]=useState(0),[selected,select]=useState(false),[hint,setHint]=useState('');
+            const tiles=closed?lessonTiles:guidedOpenTiles;
+            const holdTimer=useRef(null);
+            useEffect(()=>()=>clearTimeout(holdTimer.current),[index]);
             const drag=useRef(null),advanced=useRef(-1),ghost=useRef(null),lastDrop=useRef(null);
             const moveGhost=ev=>{
                 if(!drag.current || drag.current.id!==ev.currentTarget.dataset.stone || !ghost.current)return;
@@ -4041,41 +4065,70 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 ghost.current.style.display='flex';
                 ghost.current.style.transform='translate('+ev.clientX+'px,'+ev.clientY+'px) translate(-50%,-75%)';
             };
-            const hideGhost=()=>{if(ghost.current)ghost.current.style.display='none';drag.current=null;};
+            const hideGhost=()=>{clearTimeout(holdTimer.current);if(ghost.current)ghost.current.style.display='none';drag.current=null;};
             const step=script[index],pos=lessonPosition(closed,index),done=!step;
             const advance=()=>{if(advanced.current===index)return;advanced.current=index;select(false);setHint('');setIndex(i=>i+1);};
             useEffect(()=>{if(!step?.wait)return;const timer=setTimeout(advance,1400);return()=>clearTimeout(timer);},[index]);
-            const place=zone=>{if(zone===step?.to && selected){playSnd('place');advance();}};
+            const placing=!!step?.pieces;
+            const emptyTarget=placing && !pos.groups[step.to]?.length;
+            const targetLabel={start:'הניחו כאן את הרצף',opening:'הניחו כאן את הקבוצה',bridge:'החליפו את הג׳וקר',discard:'השליכו כאן את האבן',out:'הניחו כאן את אבן הסיום'};
+            const label=targetLabel[step?.to] || (step?.side==='left'?'צרפו משמאל':emptyTarget?'הניחו כאן':'צרפו מימין');
+            const zoneAt=element=>{
+                const group=element?.closest('[data-lesson-zone]');
+                if(group)return group.dataset.lessonZone;
+                if(emptyTarget && element?.closest('.lesson-surface'))return step.to;
+            };
+            const place=zone=>{
+                if(!placing || zone!==step.to)return;
+                if(!selected){setHint('בחרו אבן מסומנת במגש או על הלוח ואז הקישו על מקום ההנחה.');return;}
+                advance();playSnd('place');
+            };
+            const command=cmd=>{
+                if(!cmd || cmd!==step?.cmd)return;
+                advance();playSnd(cmd==='draw'?'draw':'check');
+            };
             const stone=id=>{
-                const [value,color]=lessonTiles[id],enabled=!!step?.pieces?.includes(id);
+                const [value,color]=tiles[id],enabled=!!step?.pieces?.includes(id);
                 return <button key={id} type="button" className={'rk-lesson-stone ink-'+color+(enabled?' can-pick':'')+(selected&&enabled?' picked':'')} data-stone={id}
                     aria-label={(value==='★'?'ג׳וקר':value+' '+({red:'אדום',blue:'כחול',black:'שחור',gold:'כתום'})[color])} aria-disabled={!enabled}
                     data-new={id===pos.drawn||undefined}
-                    onPointerDown={ev=>{if(!enabled||ev.button!==0)return;drag.current={id,x:ev.clientX,y:ev.clientY};ev.currentTarget.setPointerCapture(ev.pointerId);select(true);setHint('');}}
+                    onContextMenu={ev=>{if(enabled)ev.preventDefault();}}
+                    onPointerDown={ev=>{if(!enabled||ev.button!==0)return;drag.current={id,x:ev.clientX,y:ev.clientY};try{ev.currentTarget.setPointerCapture?.(ev.pointerId);}catch{}
+                        clearTimeout(holdTimer.current);
+                        if(step.pieces.length>1)holdTimer.current=setTimeout(()=>{select(true);setHint('הסדרה נבחרה יחד. גררו אותה למקום המסומן.');playSnd('pick');},300);
+                        }}
                     onPointerMove={moveGhost} onPointerCancel={()=>{hideGhost();select(false);}}
-                    onPointerUp={ev=>{if(drag.current?.id!==id)return;const start=drag.current;hideGhost();const zone=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-lesson-zone]')?.dataset.lessonZone;
-                        if(zone===step.to){lastDrop.current={id,at:performance.now()};playSnd('place');advance();}else if(Math.hypot(ev.clientX-start.x,ev.clientY-start.y)>10)setHint('הניחו במסגרת המסומנת. אפשר גם להקיש עליה.');}}
+                    onPointerUp={ev=>{if(drag.current?.id!==id)return;const start=drag.current;hideGhost();const zone=zoneAt(document.elementFromPoint(ev.clientX,ev.clientY));
+                        if(zone===step.to){lastDrop.current={id,at:performance.now()};advance();playSnd('place');}else {select(true);setHint(Math.hypot(ev.clientX-start.x,ev.clientY-start.y)>10?'האבנים נבחרו. הקישו על מקום ההנחה המסומן.':'');}}}
                     onClick={ev=>{if(!enabled)return;ev.stopPropagation();if(lastDrop.current?.id===id&&performance.now()-lastDrop.current.at<250)return;select(true);setHint('');}}>{value}{id===pos.drawn&&<small>נמשכה</small>}</button>;
             };
-            const target=key=><div key={key} className={'rk-lesson-zone'+(step?.to===key?' target':'')} data-lesson-zone={key} onClick={()=>place(key)}>
-                {(pos.groups[key]||[]).map(stone)}{step?.to===key&&<button type="button" className="lesson-target-btn" onClick={()=>selected?place(key):setHint('תחילה בחרו באבן המוארת.')} aria-label="הנחה במסגרת המסומנת">↓</button>}</div>;
+            const preview=placing&&<button key="destination" type="button" className="lesson-target-btn" aria-label={label}><span className="lesson-preview" aria-hidden="true" dir="ltr">
+                {step.pieces.split('').map(id=><i key={id} className={'ink-'+tiles[id][1]}>{tiles[id][0]}</i>)}</span><span>{label}</span></button>;
+            const target=key=>{
+                const active=step?.to===key,contents=(pos.groups[key]||[]).map(stone);
+                if(active){
+                    const offset=step.replace?pos.groups[key].indexOf(step.replace):step.side==='left'?0:contents.length;
+                    contents.splice(offset,0,preview);
+                }
+                return <div key={key} className={'rk-lesson-zone'+(active?' target':'')} data-lesson-zone={key}>{contents}</div>;
+            };
             const zones=Object.keys(pos.groups).filter(key=>pos.groups[key].length);
             if(step?.to&&!zones.includes(step.to))zones.push(step.to);
             return <section className="rk-school" dir="rtl"><header><RackBrand inline/><strong>{closed?'הדרכת רמי סגור':'הדרכת רמיקוב פתוח'}</strong><button onClick={onExit}>{done?'חזרה ללובי':'דלג ללובי'}</button></header>
-                {done?<div className="lesson-result"><span className="lesson-medal">★</span><h1>סיימתם את ההדרכה!</h1><p>{closed?'סגרתם עם 14 אבנים בסדרות.':'כל האבנים שלכם על הלוח.'}</p><button className="rk-btn rk-cyan" onClick={onExit}>חזרה ללובי</button></div>:
-                <><div className="lesson-line"><span>{index+1} / {script.length}</span><p aria-live="polite">{hint||step.msg}</p></div>
+                {done?<div className="lesson-result"><span className="lesson-medal">★</span><h1>סיימתם את ההדרכה!</h1><p>{closed?'סגרתם עם 14 אבנים בסדרות.':'כל האבנים שלכם על הלוח.'}</p><button type="button" className="rk-btn" onClick={()=>{advanced.current=-1;select(false);setHint('');setIndex(0);}}>תרגלו שוב</button> <button className="rk-btn rk-cyan" onClick={onExit}>חזרה ללובי</button></div>:
+                <><div className="lesson-line"><span>{index+1} / {script.length}</span><p aria-live="polite">{hint||(selected&&placing?'האבנים נבחרו. הקישו על מקום ההנחה המסומן או שחררו אותן שם.':step.msg)}</p>{step.cmd==='next'&&<button type="button" className="lesson-continue" onClick={()=>command('next')}>המשך</button>}</div>
                 <div className="lesson-felt"><aside><img src="assets/avatars/av-west-woman.webp" alt=""/><b>נועה</b><small>{step.wait?'בתור':'ממתינה'}</small></aside>
-                <div className="lesson-surface">{zones.map(target)}{!zones.length&&<span>{closed?'ערמת הזריקה':'שולחן ההדרכה'}</span>}</div></div>
-                <div ref={ghost} className="lesson-ghost" aria-hidden="true" dir="ltr">{(step.pieces||'').split('').map(id=><i key={id} className={'rk-lesson-stone ink-'+lessonTiles[id][1]}>{lessonTiles[id][0]}</i>)}</div>
+                <div className="lesson-surface" onClick={ev=>place(zoneAt(ev.target))}>{step.cmd==='draw'&&<button type="button" className="lesson-stock" onClick={()=>command('draw')}><i aria-hidden="true"/><span>משכו אבן מהקופה</span></button>}{zones.map(target)}{!zones.length&&step.cmd!=='draw'&&<span>{closed?'ערמת הזריקה':'שולחן ההדרכה'}</span>}</div></div>
+                <div ref={ghost} className="lesson-ghost" aria-hidden="true" dir="ltr">{(step.pieces||'').split('').map(id=><i key={id} className={'rk-lesson-stone ink-'+tiles[id][1]}>{tiles[id][0]}</i>)}</div>
                 <div className="lesson-shelf"><small>המגש שלך · {pos.rack.length} אבנים</small><div dir="ltr">{pos.rack.map(stone)}</div></div>
-                <footer>{[['sets','777 · קבוצות'],['runs','789 · רצפים'],['draw','משוך אבן'],['finish','סיים תור']].filter(([cmd])=>!closed||cmd!=='sets').map(([cmd,name])=><button type="button" key={cmd} disabled={step.cmd!==cmd} onClick={()=>{playSnd(cmd==='draw'?'draw':'check');advance();}}>{name}</button>)}</footer></>}
+                <footer>{[['sets','777 · קבוצות'],['runs','789 · רצפים'],['draw','משוך אבן'],['finish','סיים תור']].filter(([cmd])=>!closed||cmd!=='sets').map(([cmd,name])=><button type="button" key={cmd} disabled={step.cmd!==cmd} onClick={()=>command(cmd)}>{name}</button>)}</footer></>}
             </section>;
         }
         function RackHome({user,tables,mine,avatar,version,level,onGame,onResume,children}){
             const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
             const seenKey='rk-first-lesson-v1:'+user.uid;
             const [lesson,setLesson]=useState(()=>{
-                if(mine || !user.uid || !user.joinedAt || Number(user.stats?.gamesPlayed)>0 || user.guidedLessonSeen)return null;
+                if(mine || !user.uid || Number(user.stats?.gamesPlayed)>0 || user.guidedLessonSeen)return null;
                 try { if(localStorage.getItem(seenKey))return null; } catch {}
                 return 'open';
             });
@@ -18420,8 +18473,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return this.props.children;
             }
         }
+        function GameEntry(){
+            const mode=new URLSearchParams(location.search).get('lesson');
+            const direct=mode==='open'||mode==='closed';
+            useEffect(()=>{if(direct)document.getElementById('rk-initial')?.remove();},[direct]);
+            if(!direct)return <App/>;
+            return <main className="rk-page scrollable-content"><GuidedTable mode={mode} onExit={()=>location.replace('?v=lobby')}/></main>;
+        }
         const root = ReactDOM.createRoot(document.getElementById('root'));
-        Promise.race([window.__rkFirstCheck, new Promise(done=>setTimeout(done,1200))]).then(()=>root.render(<ErrorBoundary><App /></ErrorBoundary>));
+        Promise.race([window.__rkFirstCheck, new Promise(done=>setTimeout(done,1200))]).then(()=>root.render(<ErrorBoundary><GameEntry /></ErrorBoundary>));
     </script>
 </body>
 </html>
