@@ -48,4 +48,12 @@ ok("1-high run", B.bestPartition([
   mk(7, K), mk(8, K), mk(9, K), mk(2, O), mk(3, O), mk(4, O), mk(5, O),
 ]).complete);
 
+// The ordinary turn may pass a numbered tile, but must keep a joker in hand.
+const loose = [1,1,4,4,7,7,10,10,13,13].map(v=>mk(v,R))
+  .concat([3,3,8,8].map(v=>mk(v,BL)), J());
+const decision = B.create({rnd:()=>0.25,maxRounds:1,maxSimTurns:1})
+  .decideDiscard({discard:[],players:{},me:"test",budgetMs:40},loose);
+ok("nonwinning bot turn keeps its joker", !decision.goOut && decision.drop.val !== "☻" &&
+  decision.rest.length === 14 && decision.rest.some(t=>t.id === loose[14].id));
+
 console.log("\nrami partition: ALL " + pass + " OK");

@@ -1035,7 +1035,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v219';
+        window.__APP_VER = 'v220';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1405,7 +1405,12 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     function candidates(hand15) {
       var p = bestPartition(hand15);
       var out = [];
-      var push = function (t) { out.push({ drop: t, rest: hand15.filter(function (x) { return x !== t; }) }); };
+      // Winning discards are checked separately, before any candidate is played.
+      var hasNumber = hand15.some(function (t) { return !isJ(t); });
+      var push = function (t) {
+        if (hasNumber && isJ(t)) return;
+        out.push({ drop: t, rest: hand15.filter(function (x) { return x !== t; }) });
+      };
       p.leftover.forEach(push);
       for (var i = 0; i < p.melds.length; i++) {
         var m = p.melds[i];
@@ -10218,7 +10223,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             const deck = [...(cur.deck || [])], discard = [...(cur.discard || [])];
                             if ((cur.turnPhase || 'draw') === 'draw') { reshuffleIfNeeded(deck, discard); const drawn = deck.pop(); if (drawn) hand.push(drawn); }
                             let drop = null;
-                            if (hand.length) { drop = hand.slice().sort((a, b) => tileValR(b) - tileValR(a))[0]; hand = hand.filter(x => x.id !== drop.id); if (drop) discard.push(drop); }
+                            if (hand.length) {
+                                const ordered = hand.slice().sort((a,b) => tileValR(b)-tileValR(a));
+                                drop = pl[stuckUid]?.isBot ? (ordered.find(tile=>tile.val!=='☻') || ordered[0]) : ordered[0];
+                                hand = hand.filter(x=>x.id!==drop.id);
+                                discard.push(drop);
+                            }
                             const u = Object.keys(pl).sort();
                             const next = u[(u.indexOf(stuckUid) + 1) % Math.max(1, u.length)];
                             tx.update(ref, {
@@ -10465,6 +10475,17 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 // שכלול-בסימולציה (best-effort, לא מעכב): רק אם אין ירידה מיידית ויש תקציב-זמן.
                                 if (!goOut) { const ref = refineDiscard(newHand, 220); if (ref && ref.drop) { goOut = ref.complete; dropTile = ref.drop; finalHand = ref.rest; } }
                                 } // end legacy brain
+                                if (dropTile?.val === '☻') {
+                                    goOut = !!goOut && finalHand.length === 14 && bestPartition(finalHand).complete;
+                                    if (!goOut) {
+                                        const alternative = finalHand.filter(tile=>tile && tile.val!=='☻')
+                                            .sort((a,b)=>tileValR(b)-tileValR(a))[0];
+                                        if (alternative) {
+                                            finalHand = finalHand.map(tile=>tile.id===alternative.id ? dropTile : tile);
+                                            dropTile = alternative;
+                                        }
+                                    }
+                                }
                                 if (goOut) {
                                     if (cur.tournamentId) {
                                         const cur2 = { ...cur, players: { ...cur.players, [cu]: { ...cur.players[cu], cards: finalHand } } };
