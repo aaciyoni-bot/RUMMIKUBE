@@ -218,5 +218,41 @@
     }
     return {boxes, height:Math.max(height, bottom)};
   }
-  return {recognize,separate,moveOnShelves,insertOnShelf,packShelves,reflowShelves,sharedBoard};
+  // Measure whole melds, including the group's border and padding. The same
+  // rectangles drive painting and hit testing. Never reorder stones within a meld.
+  function fitSharedBoard(groups, width, height, baseWidth, baseHeight) {
+    if (!width || !height || !groups.length) return {boxes:new Map(), height, width, scale:1};
+    const margin = 4, gap = 5;
+    const ordered = [...groups].sort((a,b) => b.tiles.length - a.tiles.length);
+    const minScale = Math.min(1, 24 / baseWidth);
+    const widest = ordered[0].tiles.length;
+    function pack(scale) {
+      const stone = baseWidth * scale, rowHeight = Math.ceil(baseHeight * scale) + 8;
+      const contentWidth = Math.max(width, 2 * margin + Math.ceil(widest * stone) + 8);
+      const rows = [], boxes = new Map();
+      for (const group of ordered) {
+        const w = Math.ceil(group.tiles.length * stone) + 8;
+        let row = rows.findIndex(end => end + w <= contentWidth - margin);
+        if (row < 0) { row = rows.length; rows.push(margin); }
+        boxes.set(group.id, {left:rows[row], top:row * (rowHeight + gap), width:w, height:rowHeight});
+        rows[row] += w + gap;
+      }
+      return {boxes, width:contentWidth, height:Math.max(height, rows.length * (rowHeight + gap) - gap), scale};
+    }
+    // A fixed set of scale steps avoids size oscillation during dragging or resize.
+    let layout;
+    for (let step = 0; ; step++) {
+      const scale = Math.max(minScale, (100 - 4 * step) / 100);
+      layout = pack(scale);
+      if ((layout.width <= width && layout.height <= height) || scale === minScale) break;
+    }
+    if (groups.some(g => Number.isFinite(g.placement?.x) && Number.isFinite(g.placement?.y))) {
+      const anchored = sharedBoard(groups, layout.width, height, baseWidth * layout.scale,
+        Math.ceil(baseHeight * layout.scale));
+      if (anchored.height <= layout.height && height >= Math.ceil(baseHeight * layout.scale) + 8)
+        return {...layout, boxes:anchored.boxes};
+    }
+    return layout;
+  }
+  return {recognize,separate,moveOnShelves,insertOnShelf,packShelves,reflowShelves,sharedBoard,fitSharedBoard};
 });

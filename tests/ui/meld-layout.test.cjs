@@ -116,3 +116,33 @@ for (const columns of [7,13]) {
     }
   }
 }
+
+{
+  const groups = Array.from({length:26}, (_,i)=>({id:'group'+i,tiles:Array.from({length:4},(_,n)=>({id:4*i+n}))}));
+  for (const [width,height,tw,th] of [[390,420,46,54],[800,166,46,54],[1100,310,58,67]]) {
+    const fit = count => layout.fitSharedBoard(groups.slice(0,count),width,height,tw,th);
+    const full = fit(26), sparse = fit(3);
+    assert.equal(sparse.scale,1);
+    assert.ok(full.scale < sparse.scale);
+    assert.equal(full.boxes.size,26);
+    assert.equal(full.height,height,'104 tiles fit on the playable surface');
+    assert.equal(full.width,width);
+    for (let i=1; i<=26; i++) {
+      const current = fit(i);
+      assert.ok(current.scale<=fit(i-1).scale);
+      const boxes = [...current.boxes.values()];
+      for (const [n,b] of boxes.entries()) {
+        assert.ok(b.left>=0 && b.top>=0 && b.left+b.width<=width && b.top+b.height<=current.height);
+        assert.ok(boxes.slice(n+1).every(o=>b.left+b.width<=o.left || o.left+o.width<=b.left || b.top+b.height<=o.top || o.top+o.height<=b.top));
+      }
+    }
+  }
+  const run = [{id:'long', tiles:Array(13).fill(1)}];
+  const fit = layout.fitSharedBoard(run,375,400,46,54);
+  assert.ok(fit.scale<1 && fit.width===375 && fit.boxes.get('long').width>=13*24);
+  const extreme = layout.fitSharedBoard(groups,250,75,46,54);
+  assert.ok(extreme.height>75 && extreme.scale*46>=24);
+  const anchored = [{...groups[0],placement:{x:.65,y:.6}}];
+  const b = layout.fitSharedBoard(anchored,800,300,46,54).boxes.get(anchored[0].id);
+  assert.equal(b.left+b.width/2,520); assert.equal(b.top+b.height/2,180);
+}
