@@ -1006,10 +1006,10 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
 <link rel="stylesheet" href="assets/css/rami-table.css?v=214">
-<script src="assets/js/table-orientation.js?v=198"></script>
+<script src="assets/js/table-orientation.js?v=215"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=213">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=215">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1023,7 +1023,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v214';
+        window.__APP_VER = 'v215';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1066,10 +1066,32 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
                 localStorage.setItem('agentRef', JSON.stringify({ code: qp.get('agent').toUpperCase(), club: qp.get('club') || '', at: Date.now() }));
             }
         } catch(e) {}
+        const installKey = 'rk-installed-here';
+        function launchedAsApp() {
+            return window.navigator.standalone === true || window.Capacitor?.isNativePlatform?.() ||
+                window.matchMedia('(display-mode: standalone)').matches ||
+                (!document.fullscreenElement && window.matchMedia('(display-mode: fullscreen)').matches);
+        }
+        function rememberInstall(installed) {
+            window.__rkInstalled = installed;
+            try {
+                if (installed) localStorage.setItem(installKey, '1');
+                else localStorage.removeItem(installKey);
+            } catch {}
+            window.dispatchEvent(new Event('rk-install-change'));
+        }
+        window.rkHasInstall = () => {
+            try { return launchedAsApp() || window.__rkInstalled || localStorage.getItem(installKey) === '1'; }
+            catch { return launchedAsApp() || !!window.__rkInstalled; }
+        };
+        window.rkConfirmInstall = () => rememberInstall(true);
+        if (launchedAsApp()) rememberInstall(true);
         window.__installEvt = null;
+        window.addEventListener('appinstalled', () => { window.__installEvt = null; rememberInstall(true); });
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             window.__installEvt = e;
+            rememberInstall(false);
             window.dispatchEvent(new Event('pwa-installable'));
         });
     </script>
@@ -3075,11 +3097,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         };
 
         // עזרה/הוראות רמי — כפתור "?" עצמאי עם מודאל (משמש גם בכותרת וגם בתוך השולחן)
-        function RulesHelp({ className }) {
+        function RulesHelp({ className, label="?" }) {
             const [open, setOpen] = useState(false);
             return (
                 <>
-                    <button onClick={() => setOpen(true)} title="הוראות המשחק" className={className || "w-10 h-10 rounded-xl border border-sky-500/40 bg-slate-800/80 text-sky-300 hover:text-white hover:bg-sky-700 transition-colors flex items-center justify-center font-black text-lg"}>?</button>
+                    <button onClick={() => setOpen(true)} title="הוראות המשחק" className={className || "w-10 h-10 rounded-xl border border-sky-500/40 bg-slate-800/80 text-sky-300 hover:text-white hover:bg-sky-700 transition-colors flex items-center justify-center font-black text-lg"}>{label}</button>
                     {open && ReactDOM.createPortal(
                         <div dir="rtl" className="fixed inset-0 z-[360] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setOpen(false)}>
                             <div onClick={e => e.stopPropagation()} className="glass-panel rounded-3xl w-full max-w-md max-h-[85vh] overflow-y-auto p-6 shadow-2xl">
@@ -3106,18 +3128,42 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         }
 
         // כפתור התקנת-אפליקציה עצמאי (עובד בלי מסך הקלאבים) — Android/דסקטופ + מדריך iOS
+        function closePlayerMenu(element) {
+            const menu=element.closest('details');
+            if (!menu) return;
+            menu.open=false;
+            menu.querySelector('summary')?.focus();
+        }
+        function InstallLabel() {
+            return <><img src="assets/design/icons/app-192.png" alt=""/><strong>התקנת RUMMIKUBE</strong><span aria-hidden="true">↓</span></>;
+        }
         function InstallButton({ showToast, className, label }) {
-            const [canInstall, setCanInstall] = useState(!!window.__installEvt);
             const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-            const [iosGuide, setIosGuide] = useState(false);
-            useEffect(() => { const h = () => setCanInstall(true); window.addEventListener('pwa-installable', h); return () => window.removeEventListener('pwa-installable', h); }, []);
-            const doInstall = async () => { const evt = window.__installEvt; if (!evt) { setIosGuide(true); return; } evt.prompt(); try { const res = await evt.userChoice; if (res.outcome === 'accepted') { showToast && showToast("האפליקציה מותקנת! 📲", "success"); setCanInstall(false); window.__installEvt = null; } } catch (e) {} };
-            if (isStandalone) return null;
-            if (!canInstall && !isIOS) return null;
+            const android = /Android/i.test(navigator.userAgent);
+            const [installed,setInstalled] = useState(() => !!window.rkHasInstall?.());
+            const [canInstall,setCanInstall] = useState(!!window.__installEvt);
+            const [iosGuide,setIosGuide] = useState(false);
+            useEffect(() => {
+                const refresh = () => { setInstalled(!!window.rkHasInstall?.()); setCanInstall(!!window.__installEvt); };
+                const events = ['rk-install-change','pwa-installable','storage','pageshow','focus'];
+                events.forEach(name=>window.addEventListener(name,refresh));
+                refresh();
+                return () => events.forEach(name=>window.removeEventListener(name,refresh));
+            },[]);
+            const doInstall = async () => {
+                const prompt = window.__installEvt;
+                if (!prompt) { setIosGuide(true); return; }
+                window.__installEvt = null;
+                window.dispatchEvent(new Event('rk-install-change'));
+                try {
+                    await prompt.prompt();
+                    if ((await prompt.userChoice).outcome === 'accepted') window.rkConfirmInstall();
+                } catch { setIosGuide(true); }
+            };
+            if (installed || (!android && !isIOS && !canInstall)) return null;
             return (
                 <React.Fragment>
-                    <button onClick={() => { if (canInstall) doInstall(); else setIosGuide(true); }} title="התקן אפליקציה" className={className || "bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-3 py-2 rounded-xl font-black text-xs shadow-lg flex items-center gap-1.5"}>{label || '📲 התקן אפליקציה'}</button>
+                    <button onClick={doInstall} title="התקן אפליקציה" className={className || "bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-3 py-2 rounded-xl font-black text-xs shadow-lg flex items-center gap-1.5"}>{label || '📲 התקן אפליקציה'}</button>
                     {iosGuide && ReactDOM.createPortal(
                         <div dir="rtl" className="fixed inset-0 z-[400] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setIosGuide(false)}>
                             <div onClick={e => e.stopPropagation()} className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
@@ -3126,6 +3172,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 {isIOS
                                     ? <div className="text-slate-300 text-sm font-bold text-right leading-relaxed space-y-2"><p>1. פתח את האתר ב<b>ספארי</b>.</p><p>2. לחץ על כפתור <b>השיתוף</b> (ריבוע עם חץ למעלה).</p><p>3. בחר <b>"הוסף למסך הבית"</b>.</p></div>
                                     : <div className="text-slate-300 text-sm font-bold text-right leading-relaxed space-y-2"><p>1. פתח את תפריט הדפדפן (⋮).</p><p>2. בחר <b>"התקן אפליקציה"</b> / <b>"הוסף למסך הבית"</b>.</p></div>}
+                                {isIOS && <button type="button" onClick={()=>{setIosGuide(false);window.rkConfirmInstall();}} className="block mx-auto mt-4 text-cyan-300">כבר התקנתי</button>}
                                 <button onClick={() => setIosGuide(false)} className="mt-4 text-slate-400 hover:text-white underline text-sm font-bold">סגור</button>
                             </div>
                         </div>
@@ -3205,6 +3252,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // האפליקציה באמצע), מחזירים אותו אליו מיד — כולל showdown וטורנירים. פעם אחת לכל טעינה.
             const rejoinRef = useRef(new URLSearchParams(location.search).get('v') === 'lobby');
             const [lobbyVisit,setLobbyVisit] = useState(0);
+            const enterTileTable = (view,table) => {
+                if (navigator.userActivation?.isActive) window.RKTable?.expand?.();
+                changeView(view,table);
+            };
             const returnToLobby = () => {
                 rejoinRef.current = true;
                 setLobbyVisit(n => n + 1);
@@ -3528,14 +3579,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (!silent) showToast("בקשת ההצטרפות נשלחה לבעל האתר ✔", "success");
                 } catch (e) { if (!silent) showToast("שגיאה בשליחת הבקשה", "error"); }
             };
-            // רמז התקנה לאייפון (העזרה עברה לרכיב עצמאי RulesHelp)
-            const appIsIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            const appIsIOSSafari = appIsIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
-            const appStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-            const [iosHint, setIosHint] = useState(() => { try { return localStorage.getItem('rk_ios_hint_off') !== '1'; } catch (e) { return true; } });
-            const dismissIosHint = () => { setIosHint(false); try { localStorage.setItem('rk_ios_hint_off', '1'); } catch (e) {} };
-            const showIosHint = appIsIOSSafari && !appStandalone && iosHint;
-
             // משתמש רגיל (לא GOD, לא בעל-אתר): נרשם אוטומטית כבקשה ממתינה בכניסה
             const autoJoinRef = useRef(false);
             useEffect(() => {
@@ -3758,51 +3801,40 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="h-full w-full flex flex-col relative overflow-hidden">
                     {effUser && activeClub && effUser.status === 'approved' && !['auth','pending','clubs'].includes(currentView) && <header className="rk-lobby-nav" dir="rtl">
                         {currentView !== 'lobby' && <button className="rk-lobby-link" type="button" onClick={returnToLobby}><span aria-hidden="true">→</span> חזרה ללובי</button>}
-                    {!inTable && <details className="rk-app-menu" key={currentView}><summary aria-label="תפריט השחקן">☰ <span>תפריט השחקן</span></summary>
-                        <nav onClick={e=>{if(e.target.closest('button,[title],.cursor-pointer'))e.currentTarget.parentElement.open=false;}} className="bg-slate-900/80 backdrop-blur-xl px-3 sm:px-4 py-3 z-40 shrink-0 border-b border-white/5 shadow-xl flex flex-wrap gap-y-2 justify-between items-center">
-                            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-                                {!NO_CLUBS && <button onClick={leaveToClubs} title="החלף קלאב" className="w-10 h-10 rounded-xl bg-slate-800/80 text-emerald-400 border border-emerald-500/30 hover:text-white hover:bg-emerald-700 transition-colors flex items-center justify-center">
-                                    <i className="fa-solid fa-building-columns"></i>
-                                </button>}
-                                {canOpenManagement(effUser) && (
-                                    <button onClick={() => changeView(currentView === 'backoffice' ? 'lobby' : 'backoffice')} className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${currentView === 'backoffice' ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-800/80 text-blue-400 border-white/5 hover:text-white'}`} title="ניהול מועדון">
-                                        <i className="fa-solid fa-chart-line"></i>
-                                        {pendingJoins > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-slate-900 animate-pulse" title="בקשות הצטרפות ממתינות לאישור">{pendingJoins}</span>}
-                                        {isGodUser(dbUser) && integrityAlerts > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-slate-900 animate-pulse" title="התראת בקרת שלמות">{integrityAlerts}</span>}
-                                    </button>
-                                )}
-                                {isGodUser(dbUser) && (
-                                    <button onClick={handleFullReset} className="w-10 h-10 rounded-xl border border-rose-500/40 bg-slate-800/80 text-rose-400 hover:text-white hover:bg-rose-700 transition-colors flex items-center justify-center" title="איפוס מלא — מתחילים מ-0 (GOD)">
-                                        <i className="fa-solid fa-trash-can-arrow-up"></i>
-                                    </button>
-                                )}
-                                <RulesHelp />
-                                <InstallButton showToast={showToast} label="📲" className="w-10 h-10 rounded-xl border border-emerald-500/30 bg-slate-800/80 hover:bg-emerald-700 transition-colors flex items-center justify-center text-base" />
-                                <button onClick={() => changeView(currentView === 'leaders' ? 'lobby' : 'leaders')} className={`w-10 h-10 rounded-xl border transition-colors flex items-center justify-center ${currentView === 'leaders' ? 'bg-amber-600 text-white border-amber-400' : 'bg-slate-800/80 text-amber-400 border-white/5 hover:bg-amber-700 hover:text-white'}`} title="לוח המובילים">
-                                    <i className="fa-solid fa-ranking-star"></i>
-                                </button>
-                                <button onClick={() => changeView(currentView === 'profile' ? 'lobby' : 'profile')} className="w-10 h-10 rounded-full overflow-hidden border border-cyan-400/40 hover:border-emerald-400 transition-colors" title="אזור אישי">
-                                    <img src={avatarUrl(dbUser)} className="w-full h-full object-cover bg-slate-800" />
-                                </button>
-                                <div className="flex-col items-start mr-1 hidden sm:flex">
-                                    <span className="text-sm font-bold text-white flex items-center gap-1">
-                                        {effUser.username}
-                                        {effUser.role === ROLES.SUPER_ADMIN && <i className="fa-solid fa-crown text-amber-400 text-[10px]"></i>}
-                                        {effUser.role === ROLES.CLUB_OWNER && <i className="fa-solid fa-chess-king text-emerald-400 text-[10px]"></i>}
-                                        {isGodUser(dbUser) && <i className="fa-solid fa-eye text-purple-400 text-[10px]"></i>}
-                                    </span>
-                                    <Coin amount={effUser.balance} className="text-xs" />
+                        {['rummy-table','rami-table'].includes(currentView) && <TableTopTools mode={currentView==='rami-table'?'רמי סגור':'רמיקוב פתוח'}/>}
+                    {!inTable && <details className="rk-app-menu" key={currentView}
+                        onToggle={e=>{if(e.currentTarget.open)e.currentTarget.querySelector('.rk-menu-close')?.focus();}}>
+                        <summary aria-label="תפריט השחקן">☰ <span>תפריט השחקן</span></summary>
+                        <div className="rk-player-scrim" onClick={e=>{if(e.target===e.currentTarget)closePlayerMenu(e.currentTarget);}}>
+                            <nav className="rk-player-panel" role="dialog" aria-modal="true" aria-label="אפשרויות שחקן"
+                                onKeyDown={e=>{
+                                    if(!e.currentTarget.contains(e.target))return;
+                                    if(e.key==='Escape'){e.preventDefault();closePlayerMenu(e.currentTarget);}
+                                    if(e.key==='Tab'){
+                                        const items=e.currentTarget.querySelectorAll('a[href],button');
+                                        const first=items[0],last=items[items.length-1];
+                                        if(e.shiftKey && e.target===first){e.preventDefault();last.focus();}
+                                        else if(!e.shiftKey && e.target===last){e.preventDefault();first.focus();}
+                                    }
+                                }}
+                                onClick={e=>{if(e.currentTarget.contains(e.target) && e.target.closest('button,a'))closePlayerMenu(e.currentTarget);}}>
+                                <header className="rk-player-id"><img src={avatarUrl(dbUser)} alt=""/><div><strong><bdi>{effUser.username}</bdi></strong><Coin amount={effUser.balance} className="text-sm"/></div>
+                                    <button type="button" className="rk-menu-close" aria-label="סגירת התפריט">×</button></header>
+                                <div className="rk-menu-actions">
+                                    <button type="button" title="אזור אישי" onClick={()=>changeView('profile')}><i aria-hidden="true" className="fa-solid fa-user"/>אזור אישי</button>
+                                    <button type="button" title="לוח המובילים" onClick={()=>changeView('leaders')}><i aria-hidden="true" className="fa-solid fa-ranking-star"/>לוח המובילים</button>
+                                    <RulesHelp className="rk-menu-action" label={<><i aria-hidden="true" className="fa-solid fa-book-open"/>הוראות המשחק</>}/>
+                                    <a href="?lesson=closed"><i aria-hidden="true" className="fa-solid fa-graduation-cap"/>הדרכת רמי סגור</a>
+                                    <a href="?lesson=open"><i aria-hidden="true" className="fa-solid fa-graduation-cap"/>הדרכת רמיקוב פתוח</a>
+                                    {!NO_CLUBS && <button onClick={leaveToClubs}><i aria-hidden="true" className="fa-solid fa-building-columns"/>החלפת מועדון</button>}
+                                    {currentView!=='lobby' && <button onClick={()=>changeView('lobby')}><i aria-hidden="true" className="fa-solid fa-house"/>חזרה ללובי</button>}
+                                    {canOpenManagement(effUser) && <button onClick={()=>changeView('backoffice')}><i aria-hidden="true" className="fa-solid fa-chart-line"/>ניהול מועדון
+                                        <span className="rk-menu-counts">{pendingJoins>0 && <b title="בקשות הצטרפות">{pendingJoins}</b>}{isGodUser(dbUser) && integrityAlerts>0 && <b title="התראות">{integrityAlerts}</b>}</span></button>}
+                                    {isGodUser(dbUser) && <button className="rk-menu-reset" onClick={handleFullReset}><i aria-hidden="true" className="fa-solid fa-trash-can-arrow-up"/>איפוס המועדון</button>}
                                 </div>
-                            </div>
-                            <div className="flex flex-col items-end cursor-pointer shrink-0 pr-0.5" onClick={() => changeView('lobby')}>
-                                <h1 className="logo-shine text-lg sm:text-xl font-black tracking-wide sm:tracking-wider text-transparent bg-clip-text bg-gradient-to-l from-emerald-400 via-teal-300 to-emerald-400 leading-tight">RUMMIKUBE</h1>
-                                <p className="text-[10px] text-emerald-400/90 font-black tracking-widest leading-none">🏛️ {clubSettings?.name || activeClub.name} <span className="text-slate-600">· {APP_VER.toUpperCase()}</span></p>
-                            </div>
-                            <div className="rk-menu-lessons">
-                                <a href="?lesson=closed">הדרכת רמי סגור</a>
-                                <a href="?lesson=open">הדרכת רמיקוב פתוח</a>
-                            </div>
-                        </nav></details>}
+                                <InstallButton className="rk-install-banner" label={<InstallLabel/>}/>
+                            </nav>
+                        </div></details>}
                     </header>}
 
                     {/* GOD: כפתור הצטרפות-כשחקן — שורה בולטת מתחת לניווט, נעלמת ברגע שאושר */}
@@ -3811,15 +3843,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             {(activeMem && typeof activeMem === 'object' && activeMem.status === 'pending')
                                 ? <div className="w-full rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-200 font-black text-sm py-3 text-center">⏳ הבקשה שלך ממתינה לאישור בעל-האתר</div>
                                 : <button onClick={() => doRequestJoin(false)} className="w-full rounded-2xl border border-emerald-400/50 bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white font-black text-base py-3 shadow-lg transition-colors flex items-center justify-center gap-2">🎮 הצטרף כשחקן — שלח בקשה לאישור</button>}
-                        </div>
-                    )}
-
-                    {/* אייפון: רמז מהבהב להוספה למסך הבית */}
-                    {showIosHint && !inTable && (
-                        <div className="shrink-0 px-3 py-2 border-b border-sky-500/30 bg-sky-500/10 z-30 flex items-center gap-2">
-                            <span className="text-xl rk-ios-blink shrink-0">📲</span>
-                            <div className="flex-1 min-w-0 text-[12px] text-sky-100 font-bold leading-tight">הוסף את RUMMIKUBE למסך הבית: הקש על <span className="font-black">שיתוף</span> <span className="inline-block border border-sky-300/60 rounded px-1">⬆️</span> ואז <span className="font-black">"הוסף למסך הבית"</span></div>
-                            <button onClick={dismissIosHint} className="shrink-0 w-7 h-7 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white flex items-center justify-center border border-white/10"><i className="fa-solid fa-xmark"></i></button>
                         </div>
                     )}
 
@@ -3849,7 +3872,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {currentView === 'auth' && <AuthView />}
                         {currentView === 'clubs' && dbUser && <ClubsView user={dbUser} clubs={clubsList} myMems={myMems} onEnter={enterClub} showToast={showToast} />}
                         {currentView === 'pending' && <PendingView clubName={activeClub?.name} status={(activeMem && typeof activeMem === 'object') ? activeMem.status : 'pending'} onBack={leaveToClubs} />}
-                        {currentView === 'lobby' && activeClub && <LobbyView key={lobbyVisit} user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => changeView('rummy-table', t)} onJoinRami={(t) => changeView('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
+                        {currentView === 'lobby' && activeClub && <LobbyView key={lobbyVisit} user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => enterTileTable('rummy-table', t)} onJoinRami={(t) => enterTileTable('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
                         {currentView === 'profile' && activeClub && <ProfileView user={effUser} showToast={showToast} />}
                         {currentView === 'leaders' && activeClub && <LeadersView user={effUser} showToast={showToast} />}
                         {currentView === 'backoffice' && activeClub && canOpenManagement(effUser) && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
@@ -3910,7 +3933,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <h2 className="text-2xl font-black text-center mb-2">{winner ? '🏆 '+winner+' ניצח במשחק' : settled.draw ? 'המשחק הסתיים בתיקו' : 'המשחק הסתיים'}</h2>
                     {winner && <p className="text-center text-emerald-400 font-bold mb-3">זכייה: {formatMoney(settled.winnerProfit || 0)} נק׳</p>}
                     {children}
-                    {Object.entries(settled.details||{}).map(([u,d])=><div key={u} className="flex justify-between bg-slate-900 rounded-xl px-3 py-2 mb-1">
+                    {Object.entries(settled.details||{}).map(([u,d])=><div key={u} className="rk-result-row flex justify-between bg-slate-900 rounded-xl px-3 py-2 mb-1">
                         <span>{d.username}</span><b className="text-rose-300" dir="ltr">−{formatMoney(d.pay)} נק׳</b></div>)}
                 </div></div>
                 <div className="shrink-0 bg-slate-900 p-3 border-t border-white/10">
@@ -4148,6 +4171,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <section className="rk-ui rk-home rk-salon" dir="rtl">
                 <header className="salon-head"><div className="salon-person"><img src={avatar} alt=""/><div><small>{level}</small><h1>שלום, <bdi>{user.username || 'שחקן'}</bdi></h1></div></div>
                     <div className="salon-bank"><RackCoins/><div><small>ארנק צ׳יפים</small><strong>{rackAmount(user.balance)}</strong></div></div></header>
+                <InstallButton className="rk-install-banner" label={<InstallLabel/>}/>
                 <div className="salon-title"><RackBrand inline/><h2>בחירת משחק</h2></div>
                 {mine && <button className="rk-btn rk-cyan rk-wide" onClick={()=>onResume(mine)}>חזרה לשולחן שלי <i aria-hidden="true" className="fa-solid fa-arrow-left"/></button>}
                 <div className="salon-doors">{[['rami','רמי סגור'],['rummikub','רמיקוב פתוח']].map(([id,label])=>
@@ -4765,23 +4789,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         function ClubsView({ user, clubs, myMems, onEnter, showToast }) {
             const [newName, setNewName] = useState('');
             const [creating, setCreating] = useState(false);
-            const [canInstall, setCanInstall] = useState(!!window.__installEvt);
-            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-            const isIOSSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
-            const [iosGuide, setIosGuide] = useState(false);
-            const copySiteLink = async () => { try { await navigator.clipboard.writeText('https://rummikube.com'); showToast("הקישור הועתק - הדבק בספארי", "success"); } catch(e) { showToast("העתק ידנית: rummikube.com", "info"); } };
-            useEffect(() => {
-                const h = () => setCanInstall(true);
-                window.addEventListener('pwa-installable', h);
-                return () => window.removeEventListener('pwa-installable', h);
-            }, []);
-            const doInstall = async () => {
-                const evt = window.__installEvt;
-                if (!evt) return;
-                evt.prompt();
-                try { const res = await evt.userChoice; if (res.outcome === 'accepted') { showToast("האפליקציה מותקנת! 📲", "success"); setCanInstall(false); window.__installEvt = null; } } catch(e) {}
-            };
             const god = isGodUser(user);
             const memOf = (cid) => myMems.find(m => m.clubId === cid);
             const myClubs = clubs.filter(c => { const m = memOf(c.id); return (m && m.status === 'approved') || god; });
@@ -4948,48 +4955,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <p className="text-slate-400 text-xs font-bold mt-3">היי {user.username} 👋 בחר קלאב או הקם משלך</p>
                             <button onClick={()=>window.fb.signOut(window.fb.auth)} className="text-[11px] text-slate-500 underline font-bold mt-1.5">התנתק</button>
                             <div className="text-[9px] text-slate-600 font-bold mt-1 tracking-widest" dir="ltr">{APP_VER}</div>
-                            {(canInstall || (isIOS && !isStandalone)) && (
-                                <div className="mt-3">
-                                    <button onClick={() => { if (canInstall) doInstall(); else setIosGuide(true); }} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-5 py-2 rounded-xl font-black text-xs shadow-[0_8px_24px_rgba(6,182,212,0.35)]">
-                                        📲 התקן כאפליקציה
-                                    </button>
-                                </div>
-                            )}
-                            {iosGuide && ReactDOM.createPortal(
-                                <div dir="rtl" className="fixed inset-0 z-[300] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setIosGuide(false)}>
-                                    <div onClick={e=>e.stopPropagation()} className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl max-h-[88dvh] overflow-y-auto overscroll-contain">
-                                        <div className="text-4xl mb-2">📲</div>
-                                        <h3 className="text-xl font-black text-white mb-4">התקנה באייפון</h3>
-                                        {!isIOSSafari && (
-                                            <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 mb-4">
-                                                <div className="text-amber-300 font-black text-sm mb-2">קודם עוברים לספארי:</div>
-                                                <a href="x-safari-https://rummikube.com" className="block bg-gradient-to-b from-sky-500 to-sky-700 text-white py-3 rounded-xl font-black shadow-lg mb-2">🧭 פתח בספארי</a>
-                                                <button onClick={copySiteLink} className="text-[11px] text-slate-400 underline font-bold">לא נפתח? העתק קישור והדבק בספארי</button>
-                                            </div>
-                                        )}
-                                        <div className="text-right space-y-3 mb-4">
-                                            <div className="flex items-center gap-3 bg-slate-950/60 border border-white/5 rounded-2xl p-3">
-                                                <span className="w-9 h-9 rounded-xl bg-sky-600 flex items-center justify-center text-white shrink-0"><i className="fa-solid fa-arrow-up-from-bracket"></i></span>
-                                                <span className="text-slate-200 font-bold text-sm">1. לחץ על כפתור <b>השיתוף</b> — הריבוע עם החץ, במרכז הסרגל התחתון</span>
-                                            </div>
-                                            <div className="flex items-center gap-3 bg-slate-950/60 border border-white/5 rounded-2xl p-3">
-                                                <span className="w-9 h-9 rounded-xl bg-slate-700 flex items-center justify-center text-white shrink-0 font-black">➕</span>
-                                                <span className="text-slate-200 font-bold text-sm">2. גלול מטה ובחר <b>"הוסף למסך הבית"</b></span>
-                                            </div>
-                                            <div className="flex items-center gap-3 bg-slate-950/60 border border-white/5 rounded-2xl p-3">
-                                                <span className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0"><i className="fa-solid fa-check"></i></span>
-                                                <span className="text-slate-200 font-bold text-sm">3. לחץ <b>הוסף</b> — והאייקון שלנו על מסך הבית 🎉</span>
-                                            </div>
-                                        </div>
-                                        <button onClick={() => setIosGuide(false)} className="text-slate-500 hover:text-white underline text-sm font-bold">סגור</button>
-                                    </div>
-                                    {isIOSSafari && (
-                                        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 text-5xl pointer-events-none" style={{ animation: 'bounce 1s infinite' }}>
-                                            <span className="drop-shadow-[0_0_15px_rgba(56,189,248,0.9)]">⬇️</span>
-                                        </div>
-                                    )}
-                                </div>
-                            , document.body)}
+                            <InstallButton className="rk-install-banner" label={<InstallLabel/>}/>
                         </div>
 
                         {/* קוד PIN להצטרפות לקלאב לפי מזהה */}
@@ -8541,6 +8507,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     pctY = Math.max(6, Math.min(94, ((point.y - rect.top) / rect.height) * 100));
                 }
 
+                if (e.pointerType==='touch') window.RKTable.previewTile(e,tile,inkOf(tile.color));
                 dragPosRef.current = window.RKTable.point(e.clientX,e.clientY);
                 hoverRef.current = null; // מתחילים גרירה נקייה
                 const gesture = { turnStartedAt: tableState?.turnStartedAt, type: 'single', tile, source, groupId, tileIndex, startX: e.clientX, startY: e.clientY, startX_pct: pctX, startY_pct: pctY };
@@ -8564,9 +8531,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         // בחירה חכמה: מרימים יחד רק אבנים שכנות שקשורות משחקית (רצף/שלישייה),
                         // ובלי לחצות בין שתי שורות המגש. 7 ליד 10 = אבן אחת בלבד.
                         let left = tileIndex;
-                        while (left > 0 && (left % 14 !== 0) && tilesChain(rack[left - 1], rack[left])) left--;
+                        while (left > 0 && (left % rackColumns !== 0) && tilesChain(rack[left - 1], rack[left])) left--;
                         let right = tileIndex;
-                        while (right < 27 && (right % 14 !== 13) && tilesChain(rack[right], rack[right + 1])) right++;
+                        while (right + 1 < rack.length && (right % rackColumns !== rackColumns - 1) && tilesChain(rack[right], rack[right + 1])) right++;
                         const groupTiles = rack.slice(left, right + 1);
                         if (groupTiles.length > 1) {
                             setDragData({ turnStartedAt: tableState?.turnStartedAt, type: 'group_from_rack', tiles: groupTiles, source: 'rack', startIndex: left, startX: e.clientX, startY: e.clientY });
@@ -9092,7 +9059,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <span className="text-[11px] font-bold text-[#5b4322]" dir="ltr">יתרה {formatMoney(me?.stack)}</span>
                                 </div>
                                 <div className="rk-rack-space w-full flex-1 min-h-0">
-                                    <div className="rack-grid h-full" style={{'--cols':rackColumns}}>
+                                    <div className="rack-grid h-full" data-single-shelf={!rack.slice(rackColumns).some(Boolean) || undefined} style={{'--cols':rackColumns}}>
                                     {rack.map((tile, index) => {
                                         const isDragGrp = dragData?.type === 'group_from_rack' && index >= dragData.startIndex && index < dragData.startIndex + dragData.tiles.length;
                                         return (
@@ -9119,6 +9086,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         <button onClick={()=>ch.setChatOpen(!ch.chatOpen)} className="tile-control" aria-label="צ׳אט"><i className="fa-solid fa-comment-dots" /></button>
                         <details className="tile-more"><summary className="tile-control" aria-label="פעולות נוספות"><i className="fa-solid fa-ellipsis" /></summary><div className="tile-more-panel">
                                 <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
+                            <HelpButton game="rummikub" inMenu/>
+                            <button className="tile-control" onClick={()=>window.GameAudio?.play('turn')}>בדיקת צליל</button>
                             <button onClick={handleArrangeBoard} className="tile-control">סדר את הלוח</button>
                             <button onClick={handleUndo} disabled={!isMyTurn} className="tile-control">בטל מהלך</button>
                             {isGod && <button onClick={()=>setGodOpen(!godOpen)} className="tile-control">GOD</button>}
@@ -9153,7 +9122,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
                     {/* פאנל צ'אט */}
                     {ch.chatOpen && <ChatPanel chat={ch.chatArr} meUid={user.uid} onSend={ch.sendChat} onClose={()=>ch.setChatOpen(false)} className="bottom-24 sm:bottom-4 left-2 sm:left-36" targets={Object.entries(tableState?.players || {}).filter(([u]) => u !== user.uid).map(([u, p]) => ({ uid: u, name: p.username }))} mutedUids={ch.mutedUids} onToggleMuteUid={ch.toggleMuteUid} canModerate={ch.canModerate} chatMuted={ch.chatMuted} onToggleTableMute={ch.toggleTableMute} />}
-                    <HelpButton game="rummikub" cls="bottom-4 right-3" />
+
                     {ch.gifts.filter(g => g.to === user.uid).map((g, gi) => <div key={'sg'+gi} className="fixed left-1/2 top-1/3 -translate-x-1/2 text-6xl z-[500] pointer-events-none" style={{ animation: 'giftBoom 2s ease-out forwards' }}>{g.giftE}</div>)}
 
                     {/* בורר עיצוב: פלט + גוון אבן, בחירה אישית שנשמרת במכשיר */}
@@ -9405,6 +9374,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (gesture.current || e.isPrimary === false || (e.button != null && e.button !== 0)) return;
                 const g = {pointer:e.pointerId, x:e.clientX, y:e.clientY, index, from:index, count:1, moved:false, held:false, lifted:[]};
                 gesture.current = g;
+                if (e.pointerType==='touch') window.RKTable.previewTile(e,tiles[slots[index]],inkOf(tiles[slots[index]].color));
                 window.GameAudio?.play('pick');
                 try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
                 const group = window.MeldLayout.heldShelfGroup(slots,columns,tiles,layout,index);
@@ -9513,6 +9483,29 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <label className="flex items-center gap-2 text-xs">עוצמה <input aria-label="עוצמת צלילים" type="range" min="0" max="100" value={Math.round(prefs.volume*100)} onChange={e => audio.setSettings({volume:Number(e.target.value)/100})} className="w-24 accent-cyan-400" /></label>
                 <button type="button" onClick={() => audio.play('turn')} className="min-h-[40px] px-2 text-xs">בדיקת צליל</button>
             </div>;
+        }
+
+        function TableTopTools({mode}) {
+            const [full,setFull]=useState(!!document.fullscreenElement);
+            const [failed,setFailed]=useState(false);
+            const audio=window.GameAudio;
+            const [sound,setSound]=useState(()=>audio?.settings());
+            useEffect(()=>audio?.subscribe(setSound),[audio]);
+            useEffect(()=>{
+                const sync=()=>setFull(!!document.fullscreenElement);
+                document.addEventListener('fullscreenchange',sync);
+                return ()=>{document.removeEventListener('fullscreenchange',sync);window.RKTable?.exitExpanded?.();};
+            },[]);
+            return <div className="rk-top-tools">
+                <strong dir="ltr">RUMMIKUBE</strong><small>{mode}</small>
+                <div className="rk-top-audio">{sound && <>
+                    <button type="button" aria-label={sound.muted?'הפעל צלילים':'השתק צלילים'} aria-pressed={sound.muted} onClick={()=>audio.setSettings({muted:!sound.muted})}><i className={'fa-solid '+(sound.muted?'fa-volume-xmark':'fa-volume-high')}/></button>
+                    <input type="range" aria-label="עוצמת צלילים" dir="ltr" min="0" max="100" value={Math.round(sound.volume*100)} onChange={e=>audio.setSettings({volume:Number(e.target.value)/100})}/>
+                </>}
+                {window.RKTable?.mobile() && !full && !window.RKNative && (window.RKTable.canExpand() && !failed
+                    ? <button className="rk-expand" type="button" onClick={async()=>setFailed(!await window.RKTable.expand())}>מסך מלא</button>
+                    : <InstallButton label="התקנה למסך מלא" className="rk-expand"/>)}
+                </div></div>;
         }
 
         function RamiTable({ tableDocId, user, clubSettings, onLeave, showToast }) {
@@ -10766,7 +10759,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     {myTurn && myTbUses > 0 && myTb > 0 && <button onClick={activateTimeBank} className="tile-control">בנק זמן +{myTb}s</button>}
                                     {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
                                     {isGod && <button onClick={() => setGodOpen(o=>!o)} className="tile-control">GOD</button>}
-                                    <RulesHelp className="tile-control" />
+                                    <RulesHelp className="tile-control" label="הוראות המשחק" />
                                     <button onClick={onLeave} className="tile-control">ללובי (שמירת מקום)</button>
                                     <button onClick={leaveTable} className="tile-control">עזיבת שולחן</button>
                                 </div></details>
@@ -13221,13 +13214,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             twist: { title: 'איך משחקים טוויסט 🌀', lines: ['הנח קלף שמתאים לקלף העליון בצורה או במספר. אפשר כמה קלפים מאותו מספר יחד!', '2 = היריב הבא לוקח 2 קלפים. אפשר לשרשר 2 משלך והעונש מצטבר!', '8 = עצור, הבא בתור מדלג. אס = הכיוון מתהפך.', 'נסיך (J) מונח על הכל ומחליף את הצבע לבחירתך - אבל אסור לסיים איתו את היד!', 'נשאר לך קלף אחד? המערכת מכריזה "טוויסט!" לכולם.', 'המרוקן ראשון את היד לוקח את הקופה.'] },
             ofc: { title: 'איך משחקים פוקר סיני OFC 🀄', lines: ['בנה 3 שורות: עליונה (3 קלפים), אמצעית (5), תחתונה (5). התחתונה חייבת להיות החזקה ביותר והעליונה החלשה - אחרת פאול (6- + כל הרויאלטיז ליריב)!', 'סיבוב ראשון: קבל 5 והנח את כולם. אחר כך: קבל 3, הנח 2, השלישי נזרק.', 'התוויות ליד השורות מראות לך את החוזק חי - ואדום מהבהב = אזהרת פאול.', 'רויאלטיז: בונוסים לידיים חזקות (פלאש בתחתונה 4, באמצעית 8, שלישייה למעלה 10-22...).', "ג'וקר 🃏 = כל קלף שתרצה - המערכת בוחרת עבורך את הטוב ביותר.", 'זוג מלכות+ למעלה בלי פאול = פנטזילנד! ביד הבאה תקבל 14-16 קלפים בבת אחת.', 'כמו פוקר: קנית סטאק בכניסה, כל משחקון משוחק על ערך קבוע (נקודה = עשירית ממנו), והסטאק שלך גדל וקטן. קם מתי שרוצים - הצ\'יפים חוזרים לארנק!'] },
         };
-        function HelpButton({ game, cls }) {
+        function HelpButton({ game, cls, inMenu=false }) {
             const [open, setOpen] = useState(false);
             const H = GAME_HELP[game];
             if (!H) return null;
             return (
                 <React.Fragment>
-                    <button onClick={() => setOpen(true)} title="איך משחקים?" className={`absolute ${cls} z-[60] w-11 h-11 rounded-2xl glass-panel text-slate-300 hover:text-amber-300 shadow-xl`}><i className="fa-solid fa-circle-question text-lg"></i></button>
+                    <button onClick={() => setOpen(true)} title="איך משחקים?" className={inMenu?'tile-control':`absolute ${cls} z-[60] w-11 h-11 rounded-2xl glass-panel text-slate-300 hover:text-amber-300 shadow-xl`}>{inMenu?'הוראות המשחק':<i className="fa-solid fa-circle-question text-lg"/>}</button>
                     {open && ReactDOM.createPortal(
                         <div dir="rtl" className="fixed inset-0 z-[400] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setOpen(false)}>
                             <div onClick={e => e.stopPropagation()} className="glass-panel rounded-3xl p-6 max-w-md w-full max-h-[85vh] overflow-y-auto">
