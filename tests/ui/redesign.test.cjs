@@ -91,9 +91,14 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         await render(h(Lobby,{user}));await click(btn('רמי סגור'));
         assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
-        assert.equal(body().includes('ניהול בוטים'),false);await click(btn('ניהול'));assert.equal(body().includes('ניהול בוטים'),god);assert.equal(subscriptions.has('users:isBot'),god);
+        assert.equal(!!btn('ניהול בוטים'),god);if(god){await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));}await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
         assert.equal(body().includes('חסימת מספר'),god);
     }
+    await render(null);
+    w.screens.setAccess({uid:'me',owner:true,god:false});
+    await render(h(w.screens.BackofficeView,{user:{...me,role:'player'},clubSettings:{rakePct:6},showToast:noop}));
+    await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));assert.equal(body().includes('מחיקת בוטים'),false);
+    await render(null);
     w.screens.setAccess({uid:'old-identity',god:true});
     await render(h(w.screens.BackofficeView,{user:{...me,role:'manager'},clubSettings:{rakePct:6},showToast:noop}));
     assert.equal(body().includes('ניהול בוטים'),false);assert.equal(subscriptions.has('users:isBot'),false);
