@@ -23,7 +23,7 @@ w.fb = {
 const dir = path.join(__dirname,'../..');
 w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
-const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, OrientationNudge, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
+const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, useTableOrientation, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
 w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
 const root = w.ReactDOM.createRoot(w.document.getElementById('root'));
 const btn = label => [...w.document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===label);
@@ -49,7 +49,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.match(body(),/שלום, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
     await click(btn('רמי סגור'));assert.match(body(),/רמי סגור/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
-    await click(btn('בית ›'));await click(btn('רמיקוב פתוח'));assert.match(body(),/רמיקוב פתוח/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
+    await click(btn('חזרה ללובי'));await click(btn('רמיקוב פתוח'));assert.match(body(),/רמיקוב פתוח/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     for(const closed of [true,false]){
         const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
         const position=i=>w.screens.lessonPosition(closed,i);
@@ -127,13 +127,15 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(manage({...manager,role:'agent'}));await click(btn('שחקנים'));
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
     assert.equal(btn('+ הטען צ׳יפים'),undefined);
+    const orientation=({phase})=>w.screens.useTableOrientation({phase,id:'seat'},'seat',noop);
     w.innerWidth=390;w.innerHeight=820;
-    await render(h(w.screens.OrientationNudge,{view:'rummy-table'}));
+    await render(h(orientation,{phase:'playing'}));
     assert.equal(w.document.querySelector('[role=dialog]'),null,'A narrow desktop browser uses its normal game layout');
     await render(null);
     Object.defineProperty(w.navigator,'maxTouchPoints',{value:5,configurable:true});
     const sideways=()=>w.document.documentElement.hasAttribute('data-rk-sideways');
-    await render(h(w.screens.OrientationNudge,{view:'rami-table'}));
+    await render(h(orientation,{phase:'waiting'}));assert.equal(sideways(),false);
+    await render(h(orientation,{phase:'playing'}));
     assert.equal(sideways(),true);assert.equal(w.RKTable.width(),820);
     assert.equal(w.document.querySelector('[role=dialog]'),null);
     await React.act(async()=>w.dispatchEvent(new w.Event('rk-choose-orientation')));
@@ -144,7 +146,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(sideways(),false);assert.equal(w.RKTable.width(),820);
     await React.act(async()=>{w.innerWidth=390;w.innerHeight=820;w.dispatchEvent(new w.Event('resize'));});
     assert.equal(sideways(),true);
-    await render(h(w.screens.OrientationNudge,{view:'lobby'}));assert.equal(sideways(),false);
+    await render(h(orientation,{phase:'waiting'}));assert.equal(sideways(),false);
     await React.act(async()=>root.unmount());w.close();
     console.log('PASS: lobby navigation, actual wallet and seats, management role boundaries and orientation');
 })().catch(error=>{console.error(error);w.close();process.exitCode=1;});
