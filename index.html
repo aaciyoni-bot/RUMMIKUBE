@@ -963,7 +963,7 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import { getAuth, setPersistence, browserLocalPersistence, indexedDBLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, signInAnonymously, signInWithCustomToken, GoogleAuthProvider, onAuthStateChanged, signOut, RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getAuth, inMemoryPersistence, linkWithPopup, linkWithCredential, signInWithCredential, setPersistence, browserLocalPersistence, indexedDBLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, signInAnonymously, signInWithCustomToken, GoogleAuthProvider, onAuthStateChanged, signOut, RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
         import { getFirestore, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, where, updateDoc, addDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
         import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
@@ -977,7 +977,15 @@
         // התחברות מתמשכת: שהמשתמש יישאר מחובר בין ביקורים ולא יצטרך אישור מגוגל כל פעם.
         // מנסים IndexedDB (עמיד יותר ב-iOS/PWA) ונופלים ל-localStorage.
         try { setPersistence(auth, indexedDBLocalPersistence).catch(() => { setPersistence(auth, browserLocalPersistence).catch(() => {}); }); } catch (e) {}
-        window.fb = { auth, db: getFirestore(app), functions: getFunctions(app), httpsCallable, googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut, RecaptchaVerifier, signInWithPhoneNumber, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, where, updateDoc, addDoc, deleteDoc, runTransaction };
+        let proofAuth;
+        const secondaryAuth=async()=>{
+            if (!proofAuth) {
+                proofAuth=getAuth(initializeApp(firebaseConfig,'identity-check'));
+                await setPersistence(proofAuth,inMemoryPersistence);
+            }
+            return proofAuth;
+        };
+        window.fb = { auth,secondaryAuth,linkWithPopup,linkWithCredential,signInWithCredential,GoogleAuthProvider, db: getFirestore(app), functions: getFunctions(app), httpsCallable, googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut, RecaptchaVerifier, signInWithPhoneNumber, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, where, updateDoc, addDoc, deleteDoc, runTransaction };
         window.dispatchEvent(new Event('firebase-ready'));
     </script>
 <style id="table-chat-design">
@@ -1006,10 +1014,10 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
 <link rel="stylesheet" href="assets/css/rami-table.css?v=214">
-<script src="assets/js/table-orientation.js?v=215"></script>
+<script src="assets/js/table-orientation.js?v=216"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=215">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=216">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1017,13 +1025,17 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 .rk-lobby-link:focus-visible{outline:3px solid #ffdb91}
 @media (max-height:480px){.rk-lobby-link{min-height:29px}}
 </style>
+<link rel="stylesheet" href="/assets/css/club-cashier.css?v=216">
+<script src="/assets/js/rk-xlsx.js?v=216"></script>
+<script src="/assets/js/club-report.js?v=216"></script>
+<script src="/assets/js/club-cashier.js?v=216"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-launch-art" role="status" dir="ltr"><picture><source media="(orientation:portrait)" srcset="assets/design/club-blue/launch-phone.webp"><img src="assets/design/club-blue/launch-wide.webp" alt="RUMMIKUBE · BY ORIZIS TECHNOLOGY" width="1600" height="900" fetchpriority="high"></picture></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v215';
+        window.__APP_VER = 'v216';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1787,7 +1799,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
         const memDoc = (uid, cid) => window.fb.doc(window.fb.db, "memberships", memId(uid, cid));
         const newMembership = (uid, u, extra) => ({
             uid, clubId: CLUB_ID, username: u.username || '', email: (u.email || '').toLowerCase(), phone: u.phone || '',
-            photo: u.photo || '', avatarSeed: u.avatarSeed || '', playerId: u.playerId || genPlayerId(), isBot: !!u.isBot,
+            photo: u.photo || '', avatarSeed: u.avatarSeed || '', playerId: u.playerId || '', isBot: !!u.isBot,
             role: ROLES.PLAYER, status: 'pending', balance: 0, clubProfits: 0, agentProfits: 0,
             agentUid: '', agentPct: 0, managedGames: [], stats: { gamesPlayed: 0, gamesWon: 0, totalProfit: 0 },
             joinedAt: Date.now(), ...(extra || {})
@@ -3184,7 +3196,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         /* ================================================================
            אפליקציה ראשית
            ================================================================ */
+        const joinReviewCode=new URLSearchParams(location.search).get('request');
         function App() {
+            const [reviewCode,setReviewCode]=useState(joinReviewCode);
+            const initialOffice=useRef(new URLSearchParams(location.search).get('v')==='backoffice'?(new URLSearchParams(location.search).get('panel')||'overview'):null);
+            const [officeEntry,setOfficeEntry]=useState({section:'overview',id:0});
+            const openOffice=section=>{setOfficeEntry(s=>({section,id:s.id+1}));changeView('backoffice');};
             const [fbReady, setFbReady] = useState(false);
             useEffect(()=>{document.getElementById('rk-initial')?.remove();}, []);
             const [dbUser, setDbUser] = useState(null);
@@ -3226,6 +3243,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 };
             }, [dbUser, activeClub, activeMem]);
 
+            useEffect(()=>{
+                const uid=dbUser?.uid;if(!uid || activeMem?.status!=='approved')return;
+                let alive=true;
+                window.fb.httpsCallable(window.fb.functions,'rkAccount')({op:'self'}).then(r=>{
+                    if(alive && r.data?.playerId)setDbUser(prev=>prev?.uid===uid && prev.playerId!==r.data.playerId?{...prev,playerId:r.data.playerId}:prev);
+                }).catch(()=>{});
+                return ()=>{alive=false;};
+            },[dbUser?.uid,activeMem?.status]);
             const showToast = (msg, type = 'info') => {
                 const id = Date.now() + Math.random();
                 setToasts(prev => [...prev, { id, msg, type }]);
@@ -3248,9 +3273,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 }
             };
 
+            useEffect(()=>{
+                if(currentView!=='lobby'||!effUser||!initialOffice.current)return;
+                const panel=initialOffice.current;initialOffice.current=null;
+                if(canOpenManagement(effUser))openOffice(['cashier','members','players','report','settings','requests'].includes(panel)?panel:'overview');
+            },[currentView,effUser?.uid]);
             // חזרה אוטומטית לשולחן פעיל: אם המשתמש עדיין יושב בשולחן חי (רענן/סגר את
             // האפליקציה באמצע), מחזירים אותו אליו מיד — כולל showdown וטורנירים. פעם אחת לכל טעינה.
-            const rejoinRef = useRef(new URLSearchParams(location.search).get('v') === 'lobby');
+            const rejoinRef = useRef(['lobby','backoffice'].includes(new URLSearchParams(location.search).get('v')));
             const [lobbyVisit,setLobbyVisit] = useState(0);
             const enterTileTable = (view,table) => {
                 if (navigator.userActivation?.isActive) window.RKTable?.expand?.();
@@ -3315,6 +3345,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const unsub = window.fb.onAuthStateChanged(window.fb.auth, async (user) => {
                     currentTableAccess = {};
                     if (user) {
+                        try {
+                            const link=await window.fb.httpsCallable(window.fb.functions,'rkAccount')({op:'resolve'});
+                            if(window.fb.auth.currentUser?.uid!==user.uid)return;
+                            if(link.data?.token){await window.fb.signInWithCustomToken(window.fb.auth,link.data.token);return;}
+                        } catch {}
                         if (user.emailVerified) {
                             try {
                                 const result = await window.fb.httpsCallable(window.fb.functions,'getMyTableAccess')({});
@@ -3374,7 +3409,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             isGuest: isGuest,
                             role: isSuper ? ROLES.SUPER_ADMIN : ROLES.PLAYER,
                             status: (isSuper || isGod) ? 'approved' : 'pending',
-                            playerId: (isGuest && guestNum) ? guestNum : pid,
+                            playerId: (isSuper || isGod) ? pid : '',
                             avatarSeed: av3dPick(user.uid),
                             balance: isSuper ? 10000000 : 0,
                             clubProfits: 0, isBot: false, managedGames: [],
@@ -3432,7 +3467,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             if (!isLegacy) { tr.update(uRef, { migratedToClubs: true }); return; }
                             tr.set(mRef, {
                                 uid: dbUser.uid, clubId: 'main', username: u.username || '', email: (u.email || '').toLowerCase(),
-                                photo: u.photo || '', avatarSeed: u.avatarSeed || '', playerId: u.playerId || genPlayerId(), isBot: !!u.isBot,
+                                photo: u.photo || '', avatarSeed: u.avatarSeed || '', playerId: u.playerId || '', isBot: !!u.isBot,
                                 role: u.role || ROLES.PLAYER, status: u.status || 'pending',
                                 balance: round2(u.balance || 0), clubProfits: round2(u.clubProfits || 0), agentProfits: round2(u.agentProfits || 0),
                                 agentUid: u.agentUid || '', agentPct: Number(u.agentPct) || 0, managedGames: u.managedGames || [],
@@ -3556,13 +3591,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         try { await window.fb.setDoc(ref, { ...newMembership(dbUser.uid, dbUser), clubId: CLUB_ID, status: 'banned' }, { merge: true }); } catch (e) {}
                         if (!silent) showToast("הגישה שלך לקלאב הזה נחסמה", "error"); return;
                     }
-                    if (myPhone) {
-                        try {
-                            const all = await window.fb.getDocs(window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID)));
-                            const dup = all.docs.find(d => { const m = d.data(); return !m.isBot && !m.email && (m.uid || d.id.split('_')[0]) !== dbUser.uid && canonP(m.phone || m.playerId || '') === myPhone; });
-                            if (dup) { if (!silent) showToast("כבר קיים חשבון עם מספר הטלפון הזה בקלאב — היכנס אליו", "info"); return; }
-                        } catch (e) {}
-                    }
                     let extra = {};
                     // קוד-הסוכן מגיע מהקישור (?agent=). נקרא קודם מ-localStorage (נשמר בטעינה
                     // ושורד רענון/התחברות-גוגל שמנקים את ה-URL), ורק אז מה-URL הנוכחי.
@@ -3643,7 +3671,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if(d.exists()) {
                         const data = d.data();
                         setDbUser({ uid: d.id, ...data });
-                        if (!data.playerId) { try { window.fb.updateDoc(d.ref, { playerId: genPlayerId() }); } catch(e) {} }
                         if (viewRef.current === 'auth') {
                             // לא קופצים ישר ל-lobby: שחקן שעדיין לא אושר היה רואה לרגע את רשימת
                             // השולחנות וכפתורי-הצטרפות. קופצים ל-'pending', ואפקט-השער (למטה) מקדם
@@ -3828,8 +3855,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <a href="?lesson=open"><i aria-hidden="true" className="fa-solid fa-graduation-cap"/>הדרכת רמיקוב פתוח</a>
                                     {!NO_CLUBS && <button onClick={leaveToClubs}><i aria-hidden="true" className="fa-solid fa-building-columns"/>החלפת מועדון</button>}
                                     {currentView!=='lobby' && <button onClick={()=>changeView('lobby')}><i aria-hidden="true" className="fa-solid fa-house"/>חזרה ללובי</button>}
-                                    {canOpenManagement(effUser) && <button onClick={()=>changeView('backoffice')}><i aria-hidden="true" className="fa-solid fa-chart-line"/>ניהול מועדון
-                                        <span className="rk-menu-counts">{pendingJoins>0 && <b title="בקשות הצטרפות">{pendingJoins}</b>}{isGodUser(dbUser) && integrityAlerts>0 && <b title="התראות">{integrityAlerts}</b>}</span></button>}
+                                    {canOpenManagement(effUser) && <><button onClick={()=>openOffice('overview')}><i className="fa-solid fa-chart-line"/>ניהול מועדון</button><button onClick={()=>openOffice('requests')}><i className="fa-solid fa-user-check"/>בקשות הצטרפות <b>{pendingJoins}</b></button><button onClick={()=>openOffice('cashier')}><i className="fa-solid fa-wallet"/>קופה</button></>}
                                     {isGodUser(dbUser) && <button className="rk-menu-reset" onClick={handleFullReset}><i aria-hidden="true" className="fa-solid fa-trash-can-arrow-up"/>איפוס המועדון</button>}
                                 </div>
                                 <InstallButton className="rk-install-banner" label={<InstallLabel/>}/>
@@ -3869,13 +3895,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         </div>
                     , document.body)}
                     <main className="flex-1 overflow-hidden relative z-0">
+                        {reviewCode && dbUser && <RequestReview code={reviewCode} onClose={()=>{setReviewCode(null);const url=new URL(location.href);url.searchParams.delete("request");history.replaceState(history.state,"",url);}}/>}
                         {currentView === 'auth' && <AuthView />}
                         {currentView === 'clubs' && dbUser && <ClubsView user={dbUser} clubs={clubsList} myMems={myMems} onEnter={enterClub} showToast={showToast} />}
-                        {currentView === 'pending' && <PendingView clubName={activeClub?.name} status={(activeMem && typeof activeMem === 'object') ? activeMem.status : 'pending'} onBack={leaveToClubs} />}
+                        {currentView === 'pending' && <PendingView user={effUser} clubName={activeClub?.name} status={(activeMem && typeof activeMem === 'object') ? activeMem.status : 'pending'} onBack={leaveToClubs} />}
                         {currentView === 'lobby' && activeClub && <LobbyView key={lobbyVisit} user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => enterTileTable('rummy-table', t)} onJoinRami={(t) => enterTileTable('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
                         {currentView === 'profile' && activeClub && <ProfileView user={effUser} showToast={showToast} />}
                         {currentView === 'leaders' && activeClub && <LeadersView user={effUser} showToast={showToast} />}
-                        {currentView === 'backoffice' && activeClub && canOpenManagement(effUser) && <BackofficeView user={effUser} clubSettings={clubSettings} showToast={showToast} />}
+                        {currentView === 'backoffice' && activeClub && canOpenManagement(effUser) && <BackofficeView key={officeEntry.id} initialSection={officeEntry.section} user={effUser} clubSettings={clubSettings} showToast={showToast} />}
                         {currentView === 'poker-create' && <PokerCreateView user={effUser} clubSettings={clubSettings} onBack={() => { setLobbyTab('poker'); changeView('lobby'); }} onCreated={() => { setLobbyTab('poker'); changeView('lobby'); showToast("שולחן פוקר נפתח!", "success"); }} />}
                         {currentView === 'rummy-table' && <RummyTable key={JSON.stringify([activeTable?.docId, effUser.uid])} tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { rejoinRef.current=true; setLobbyTab('rummikub'); changeView('lobby'); }} showToast={showToast} />}
                         {currentView === 'rami-table' && <RamiTable tableDocId={activeTable?.docId} user={effUser} clubSettings={clubSettings} onLeave={() => { rejoinRef.current=true; setLobbyTab('rami'); changeView('lobby'); }} showToast={showToast} />}
@@ -3950,17 +3977,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <img src="assets/design/club-blue/launch-wide.webp" alt="RUMMIKUBE · BY ORIZIS TECHNOLOGY" width="1600" height="900"/>
             </picture></div>;
         }
-        function RackSignIn({onGoogle,onCode,busy,children}){
+        function RackSignIn({onGoogle,onCode,busy,guestMode,children}){
             return <section className="rk-auth auth-card rk-ui" dir="rtl">
                 <picture className="rk-auth-brand">
                     <source media="(min-width:960px)" srcSet="assets/design/club-blue/signin-wide.webp"/>
                     <img className="rk-auth-photo" src="assets/design/club-blue/signin-phone.webp" alt="RUMMIKUBE" width="759" height="410"/>
                 </picture>
                 <div className="rk-auth-form">
-                    <h1>התחברות</h1>
-                    <button type="button" className="rk-btn rk-cyan" onClick={onGoogle} disabled={busy}><img src="assets/design/screens/google.webp" width="31" height="31" alt=""/>{busy?'מתחברים…':'המשך עם Google'}</button>
-                    <div className="rk-divider">או</div>
-                    {onCode && <button type="button" className="rk-btn" onClick={onCode}><i className="fa-solid fa-user" aria-hidden="true"></i>שם וקוד אישי</button>}
+                    <h1>{guestMode?'כניסה כאורח':'התחברות'}</h1>
+                    {!guestMode && <>
+                        <button type="button" className="rk-btn rk-cyan" onClick={onGoogle} disabled={busy}><img src="assets/design/screens/google.webp" width="31" height="31" alt=""/>{busy?'מתחברים…':'המשך עם Google'}</button>
+                        <div className="rk-divider">או</div>
+                        <button type="button" className="rk-btn" onClick={onCode}><i className="fa-solid fa-user" aria-hidden="true"/>היכנס כאורח</button>
+                    </>}
                     {children}
                 </div>
             </section>;
@@ -4202,16 +4231,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         function canOpenManagement(user){
             return !!user && (isGodUser(user) || [ROLES.SUPER_ADMIN,ROLES.CLUB_OWNER,ROLES.MANAGER,ROLES.AGENT].includes(user.role));
         }
-        function RackManage({god,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,section,onSection,settlements='/backoffice.html'}){
-            return <section className="rk-ui rk-management" dir="rtl" id="rk-management"><RackBrand inline/><h1>ניהול מועדון</h1>
-                <nav className="rk-switch rk-management-nav" aria-label="ניהול מועדון">
-                    <button type="button" aria-current={section==='overview'?'page':undefined} onClick={()=>onSection('overview')}>סקירה</button>
-                    <button type="button" aria-current={section==='players'?'page':undefined} onClick={()=>onSection('players')}>שחקנים</button>
-                    <a href={settlements}>התחשבנות</a>
-                </nav>
-                {section==='overview' && <>
-                <a className="rk-surface rk-settlement" href={settlements}><RackCoins/><span><strong>מרכז ההתחשבנות</strong><small>סיכום שבועי, פניות ודוחות.</small></span><b aria-hidden="true">‹</b></a>
-                {god && <DeletionInbox/>}
+        function RackManage({pending=0,god,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,section,onSection,settlements='/backoffice.html'}){
+            const tabs=[['overview','בית המועדון','house'],['cashier','קופה','wallet'],['members','חברים','address-book'],['players','שחקנים','users'],['requests','בקשות הצטרפות','user-check'],['report','התחשבנות','chart-line'],['settings','ניהול','gear']];
+            return <section className="rk-office-head" dir="rtl" id="rk-management"><h1>ניהול מועדון</h1>
+                <nav className="rk-office-nav" aria-label="ניהול מועדון">{tabs.map(([id,label,icon])=><button key={id} aria-current={id===section?'page':undefined} onClick={()=>onSection(id)}><i aria-hidden="true" className={'fa-solid fa-'+icon}/>{label}{id==='requests'&&<b>{pending}</b>}</button>)}</nav>
+                {section==='settings' && <>{god && <DeletionInbox/>}
                 {god && <section className="rk-surface rk-admin-panel"><h2>🤖 ניהול בוטים</h2><div className="rk-admin-pair"><button className="rk-btn" onClick={onCreate}>＋ 20 בוטים</button><span className="rk-surface">{count ?? '…'} במערכת</span></div>
                     <button className="rk-btn" onClick={onRename}>✎　שינוי שמות בוטים</button><button className="rk-btn" onClick={onToggle}>⚙　{enabled?'השבתת בוטים':'הפעלת בוטים'}</button>{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　חסימת מספר</button>}</section>}
                 {!god && canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>⊘　חסימת מספר</button>}</>}</section>;
@@ -4254,6 +4278,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [guestMode, setGuestMode] = React.useState(false);
             const [gPin, setGPin] = React.useState('');
             // "ברוך שובך": אם המכשיר זוכר שם+טלפון מכניסה קודמת — נבקש רק את הקוד (שדה אחד).
+            const [returning,setReturning]=useState(false);
             const [pinOnly, setPinOnly] = React.useState(() => { try { return !!(localStorage.getItem('rk_guest_name') && localStorage.getItem('rk_guest_phone')); } catch (e) { return false; } });
             // "זכור אותי": ממלא מראש את השם והטלפון מהכניסה הקודמת (מקומי במכשיר),
             // כדי שכניסה חוזרת תהיה הקשה-אחת גם אם ה-session של הדפדפן לא נשמר
@@ -4268,10 +4293,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const toE164IL = (s) => { let d = String(s || '').replace(/\D/g, ''); if (!d) return ''; if (d.startsWith('972')) return '+' + d; if (d[0] === '0') return '+972' + d.slice(1); return '+972' + d; };
             // כניסה עם שם + קוד אישי (PIN) — בלי SMS. השרת (pinAuth) מאמת את הקוד
             // ומנפיק custom-token עם zהות דטרמיניסטית לפי טלפון (uid=guest_<טלפון>).
-            const doPinLogin = async () => {
-                if (busy) return;
+            const doPinLogin = async (proof) => {
+                if (busy && typeof proof!=='string') return;
                 const nm = gName.trim(), num = gNum.trim().replace(/\D/g, ''), pin = gPin.trim();
-                if (nm.length < 2) { setLoginErr('הזן שם (לפחות 2 תווים)'); return; }
+                if (!returning && nm.length < 2) { setLoginErr('הזן שם (לפחות 2 תווים)'); return; }
                 if (num.length < 9) { setLoginErr('הזן מספר-טלפון תקין (למשל 0521234567)'); return; }
                 if (pin.length < 4 || pin.length > 6) { setLoginErr('בחר קוד אישי בן 4-6 ספרות'); return; }
                 setBusy(true); setLoginErr('');
@@ -4279,13 +4304,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     let agentCode = null;
                     try { const r = JSON.parse(localStorage.getItem('agentRef') || 'null'); if (r && r.code) agentCode = r.code; } catch (e) {}
                     if (!agentCode) agentCode = new URLSearchParams(window.location.search).get('agent');
-                    const res = await window.fb.httpsCallable(window.fb.functions, 'pinAuth')({ phone: num, name: nm, pin, clubId: CLUB_ID, agentCode: agentCode || '' });
+                    const res = await window.fb.httpsCallable(window.fb.functions, 'pinAuth')({ phone: num, name: nm, pin, clubId: CLUB_ID, agentCode: agentCode || '', ...(typeof proof==='string'?{phoneProof:proof}:{}) });
                     const token = res && res.data && res.data.token;
                     if (!token) throw new Error('no-token');
                     try { localStorage.setItem('rk_guest_name', nm); localStorage.setItem('rk_guest_phone', num); } catch (e) {}
                     await window.fb.signInWithCustomToken(window.fb.auth, token);
                     // fetchOrInitUser (ב-onAuthStateChanged) יטען את החשבון לפי ה-uid מהטוקן.
                 } catch (e) {
+                    if(e?.details?.phoneVerificationRequired){if(returning){setLoginErr('המספר טרם נרשם. בחר הרשמה חדשה.');return;}await sendOtp();return;}
                     const msg = (e && e.message) || '';
                     setLoginErr(/חסום|קוד שגוי|יותר מדי|4-6|תקין/.test(msg) ? msg : 'הכניסה נכשלה. בדוק את הפרטים ונסה שוב.');
                 } finally { setBusy(false); }
@@ -4294,9 +4320,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // 'firebase' = ה-SMS של Firebase (ברירת-מחדל כשאין ספק מוגדר). הזהות זהה בשניהם.
             const otpModeRef = React.useRef('firebase');
             const sendOtp = async () => {
-                if (busy) return;
                 const nm = gName.trim(), num = gNum.trim();
-                if (nm.length < 2) { setLoginErr('הזן שם (לפחות 2 תווים)'); return; }
+                if (!returning && nm.length < 2) { setLoginErr('הזן שם (לפחות 2 תווים)'); return; }
                 const e164 = toE164IL(num);
                 if (e164.replace(/\D/g, '').length < 11) { setLoginErr('הזן מספר-טלפון ישראלי תקין (למשל 0521234567)'); return; }
                 setBusy(true); setLoginErr('');
@@ -4313,8 +4338,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     }
                     otpModeRef.current = own ? 'own' : 'firebase';
                     if (!own) {
-                        if (!recaptchaRef.current) recaptchaRef.current = new window.fb.RecaptchaVerifier(window.fb.auth, 'recaptcha-container', { size: 'invisible' });
-                        confirmRef.current = await window.fb.signInWithPhoneNumber(window.fb.auth, e164, recaptchaRef.current);
+                        const secondary=await window.fb.secondaryAuth();
+                        if (!recaptchaRef.current) recaptchaRef.current = new window.fb.RecaptchaVerifier(secondary, 'recaptcha-container', { size: 'invisible' });
+                        confirmRef.current = await window.fb.signInWithPhoneNumber(secondary, e164, recaptchaRef.current);
                     }
                     setOtpStep(true); setOtpCode('');
                     // מילוי-אוטומטי של הקוד (WebOTP — בעיקר אנדרואיד-כרום)
@@ -4333,16 +4359,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 setBusy(true); setLoginErr('');
                 window.__guestName = gName.trim(); window.__guestNumber = gNum.trim().replace(/\D/g, '');
                 try {
-                    if (otpModeRef.current === 'own') {
-                        const r = await window.fb.httpsCallable(window.fb.functions, 'otpVerify')({ phone: gNum.trim(), code, clubId: CLUB_ID });
-                        const token = r && r.data && r.data.token;
-                        if (!token) throw new Error('no-token');
-                        await window.fb.signInWithCustomToken(window.fb.auth, token);
-                    } else {
-                        await confirmRef.current.confirm(code);
-                    }
-                    try { localStorage.setItem('rk_guest_name', gName.trim()); localStorage.setItem('rk_guest_phone', gNum.trim()); } catch (e) {}
-                    // fetchOrInitUser (ב-onAuthStateChanged) ייצור/יטען את החשבון לפי הטלפון המאומת.
+                    const secondary=await window.fb.secondaryAuth();
+                    try {
+                        let credential;
+                        if(otpModeRef.current==='own'){
+                            const r=await window.fb.httpsCallable(window.fb.functions,'otpVerify')({phone:gNum.trim(),code,clubId:CLUB_ID});
+                            credential=await window.fb.signInWithCustomToken(secondary,r.data.token);
+                        } else {credential=await confirmRef.current.confirm(code);}
+                        await doPinLogin(await credential.user.getIdToken());
+                    } finally {await window.fb.signOut(secondary);}
                 } catch (e) {
                     window.__guestName = ''; window.__guestNumber = '';
                     const msg = (e && e.message) || '';
@@ -4356,9 +4381,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (busy) return;
                 setBusy(true); setLoginErr('');
                 try {
-                    await window.fb.signInWithPopup(window.fb.auth, window.fb.googleProvider);
+                    if(window.RKNative?.googleSignIn){
+                        const {idToken}=await window.RKNative.googleSignIn();
+                        await window.fb.signInWithCredential(window.fb.auth,window.fb.GoogleAuthProvider.credential(idToken));
+                    } else {
+                        await window.fb.signInWithPopup(window.fb.auth,window.fb.googleProvider);
+                    }
                 } catch (e) {
                     const code = e && e.code;
+                    if(code==='cancelled')return;
                     if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request', 'auth/popup-closed-by-user'].includes(code)) {
                         try { await window.fb.signInWithRedirect(window.fb.auth, window.fb.googleProvider); return; }
                         catch (e2) { setLoginErr('ההתחברות נכשלה. פתח את האתר בדפדפן (Chrome/Safari) ונסה שוב.'); }
@@ -4368,9 +4399,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } finally { setBusy(false); }
             };
             return (
-                <div className="rk-auth-page"><RackSignIn onGoogle={doLogin} busy={busy} onCode={!guestMode?()=>{setGuestMode(true);setLoginErr('');}:null}>
+                <div className="rk-auth-page"><RackSignIn onGoogle={doLogin} busy={busy} guestMode={guestMode} onCode={!guestMode?()=>{setGuestMode(true);setLoginErr('');}:null}>
                         {!guestMode ? null
-                            : (pinOnly ? (
+                             : (otpStep ? <div className="space-y-2">
+                                <label>קוד האימות שנשלח ל־<bdi>{gNum}</bdi><input dir="ltr" autoComplete="one-time-code" aria-label="קוד אימות ב־SMS" inputMode="numeric" maxLength="6" value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,''))}/></label>
+                                <button type="button" className="rk-btn rk-cyan" disabled={busy||otpCode.length!==6} onClick={verifyOtp}>אמת והיכנס</button>
+                                <button type="button" disabled={busy} onClick={()=>{setOtpStep(false);setLoginErr('');}}>חזרה לפרטים</button>
+                            </div> : pinOnly ? (
                                 <div className="space-y-2 text-right">
                                     <p className="text-emerald-300 font-black text-sm">ברוך שובך{gName ? `, ${gName}` : ''} 👋</p>
                                     <p className="text-slate-500 text-[11px] font-bold leading-relaxed">הזן את הקוד האישי שלך כדי להיכנס.</p>
@@ -4382,18 +4417,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                             ) : (
                                 <div className="space-y-2 text-right">
-                                    <input aria-label="השם שלך" autoComplete="nickname" value={gName} onChange={e => setGName(e.target.value)} placeholder="השם שלך" maxLength={20} className="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-white font-bold outline-none focus:border-emerald-500/60" />
+                                    <button type="button" onClick={()=>{setReturning(v=>!v);setLoginErr('');}}>{returning?'הרשמה חדשה':'כבר יש לי חשבון'}</button>
+                                    {!returning&&<input aria-label="השם שלך" autoComplete="nickname" value={gName} onChange={e => setGName(e.target.value)} placeholder="השם שלך" maxLength={20} className="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-white font-bold outline-none focus:border-emerald-500/60" />}
                                     <input aria-label="מספר טלפון" autoComplete="tel" value={gNum} onChange={e => setGNum(e.target.value.replace(/[^0-9]/g, ''))} placeholder="הטלפון שלך" inputMode="numeric" maxLength={15} className="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-white font-bold outline-none focus:border-emerald-500/60" dir="ltr" />
                                     <input type="password" autoComplete="current-password" aria-label="קוד אישי" value={gPin} onChange={e => setGPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="קוד אישי (4-6 ספרות)" className="w-full bg-slate-950 border border-emerald-500/50 rounded-xl px-4 py-3 text-white font-black text-center tracking-[0.3em] outline-none focus:border-emerald-500" dir="ltr" />
-                                    <p className="text-slate-500 text-[11px] font-bold leading-relaxed">בכניסה הראשונה הקוד שתבחר נשמר — בפעמים הבאות תיכנס עם אותו קוד. בעל הקלאב יאשר אותך פעם אחת.</p>
+                                    <p className="text-slate-500 text-[11px] font-bold leading-relaxed">בהרשמה הראשונה נאמת את מספר הטלפון ב־SMS. בפעמים הבאות נכנסים עם הקוד האישי. בעל הקלאב יאשר אותך פעם אחת.</p>
                                     <button onClick={doPinLogin} disabled={busy} className="w-full bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 disabled:opacity-60 text-white font-black py-3 rounded-2xl shadow-lg">{busy ? 'רגע…' : 'היכנס / הירשם ←'}</button>
                                     <button onClick={() => { setGuestMode(false); setGPin(''); setLoginErr(''); }} className="text-slate-500 hover:text-white underline text-xs font-bold">חזרה</button>
                                 </div>
                             ))}
-                        {false && <div id="recaptcha-container"></div>}
+                        {guestMode && <div id="recaptcha-container"/>}
                         {loginErr && <p role="alert" className="auth-error">{loginErr}</p>}
-                        <div className="mt-4 flex justify-center"><InstallButton className="bg-slate-800/80 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5" /></div>
-                        {inApp && <p className="text-amber-300/90 text-[11px] font-bold mt-4 leading-relaxed">פתחת דרך אפליקציה (וואטסאפ/פייסבוק)? לחץ על ⋮ ובחר "פתח בדפדפן" כדי להתחבר.</p>}
+                        {guestMode && pinOnly && <button type="button" onClick={()=>{setGuestMode(false);setLoginErr('');}}>חזרה לבחירת כניסה</button>}
+                        {inApp && !window.RKNative && <p className="text-amber-300/90 text-[11px] font-bold mt-4 leading-relaxed">פתחת דרך אפליקציה (וואטסאפ/פייסבוק)? לחץ על ⋮ ובחר "פתח בדפדפן" כדי להתחבר.</p>}
                     </RackSignIn>
                 </div>
             );
@@ -4661,21 +4697,81 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             , document.body);
         }
 
-        function PendingView({ clubName, status, onBack }) {
+        async function identity(data){return (await window.fb.httpsCallable(window.fb.functions,'rkAccount')(data)).data;}
+        function RequestCard({user,club}){
+            const [data,setData]=useState(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
+            useEffect(()=>{let live=true;identity({op:'self'}).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[user.uid,attempt]);
+            if(!data?.code)return <div>{error||'בודק בקשת הצטרפות…'} <button onClick={()=>setAttempt(n=>n+1)}>רענון</button></div>;
+            const url='https://rummikube.com/?request='+data.code,lines=['בקשת הצטרפות למועדון '+club,data.name,data.phone,'מספר בקשה '+data.code],message=lines.join('\n')+'\n'+url;
+            function saveImage(){const c=document.createElement('canvas');c.width=900;c.height=420;const ctx=c.getContext('2d');ctx.fillStyle='#10252d';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#6edfe5';ctx.font='bold 42px Arial';ctx.textAlign='right';ctx.fillText('RUMMIKUBE',850,74);ctx.fillStyle='white';ctx.font='30px Arial';lines.forEach((v,i)=>ctx.fillText(v,850,150+62*i));c.toBlob(blob=>{if(!blob)return;const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='RUMMIKUBE-request.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);});}
+            return <div className="rk-office-tools" dir="rtl"><b>{data.name} · <bdi>{data.phone}</bdi></b><a href={'https://wa.me/'+(data.recipient?'972'+data.recipient.replace(/^0/,''):'')+'?text='+encodeURIComponent(message)} target="_blank" rel="noopener">שליחת הבקשה ב־WhatsApp</a><button onClick={saveImage}>שמירת תמונת הבקשה</button></div>;
+        }
+        function RequestReview({code,onClose}){
+            const [info,setInfo]=useState(null),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+            useEffect(()=>{let live=true;identity({op:'review',code}).then(v=>{if(live)setInfo(v);}).catch(e=>{if(live)setErr(e.message);});return()=>{live=false;};},[code]);
+            async function decide(op){setBusy(true);try{const r=await identity({op,code});setInfo({...info,status:op==='approve'?'approved':'rejected',playerId:r.playerId});}catch(e){setErr(e.message);}finally{setBusy(false);}}
+            return <div className="fixed inset-0 z-[190] bg-black/80 flex items-center justify-center"><section role="dialog" aria-modal="true" className="rk-office-tools"><h2>בקשת הצטרפות</h2>{err&&<p role="alert">{err}</p>}{info&&<><strong>{info.name} · <bdi>{info.phone}</bdi></strong>{info.status==='pending'?<><button disabled={busy} onClick={()=>decide('approve')}>אישור הצטרפות</button><button disabled={busy} onClick={()=>decide('reject')}>דחייה</button></>:<p>{info.status==='approved'?'אושר':'הבקשה טופלה'} {info.playerId}</p>}</>}<button disabled={busy} onClick={onClose}>סגירה</button></section></div>;
+        }
+        function MergeAccounts({members}){
+            const [source,S]=useState(''),[target,T]=useState(''),[preview,P]=useState(null),[agent,A]=useState(''),[msg,M]=useState(''),[busy,B]=useState(false);
+            const options=members.filter(m=>!m.isBot&&!m.mergedInto&&m.role==='player'&&['pending','approved'].includes(m.status)).sort((a,b)=>String(a.username).localeCompare(String(b.username),'he'));
+            const select=(v,set,label)=><label>{label} <select value={v} onChange={e=>{set(e.target.value);P(null);A('');M('');}}><option value="">בחר שחקן</option>{options.map(m=><option key={m.uid} value={m.uid}>{m.username} · {m.phone} · {m.playerId||'ממתין'}</option>)}</select></label>;
+            async function run(){B(true);M('');try{const r=await identity({op:preview?'merge':'mergePreview',source,target,stamp:preview?.stamp,agent});if(r.done){S('');T('');P(null);M('המיזוג הושלם');}else P(r);}catch(e){P(null);M(e.message);}finally{B(false);}}
+            return <section className="rk-office-tools"><h2>מיזוג חשבונות שחקן</h2>{select(source,S,'חשבון להעברה')}{select(target,T,'החשבון שיישאר')}{preview&&<><p>{preview.source.name} ← {preview.target.name} · יתרה אחרי המיזוג {formatMoney(preview.balance)} · {preview.logs} רשומות</p>{preview.conflict&&<label>שיוך סוכן <select value={agent} onChange={e=>A(e.target.value)}><option value="">בחר סוכן</option>{[preview.source.agentUid,preview.target.agentUid].map(id=><option key={id} value={id}>{members.find(m=>m.uid===id)?.username||id}</option>)}</select></label>}</>}<button onClick={run} disabled={busy||!source||!target||source===target||(preview?.conflict&&!agent)}>{preview?'אישור המיזוג':'תצוגה מקדימה'}</button>{msg&&<p role="status">{msg}</p>}</section>;
+        }
+        function GuestLink({user}){
+            const [candidate,setCandidate]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+            async function link(){setBusy(true);setMsg('');const f=window.fb;let credential;
+                try{
+                    try{if(window.RKNative?.googleSignIn){const result=await window.RKNative.googleSignIn();credential=f.GoogleAuthProvider.credential(result.idToken||result);await f.linkWithCredential(f.auth.currentUser,credential);}else await f.linkWithPopup(f.auth.currentUser,f.googleProvider);
+                        setMsg('חשבון Google קושר לשחקן שלך');return;
+                    }catch(e){if(!['auth/credential-already-in-use','auth/email-already-in-use'].includes(e.code))throw e;credential=credential||f.GoogleAuthProvider.credentialFromError(e);if(!credential)throw e;}
+                    const secondary=await f.secondaryAuth();try{const login=await f.signInWithCredential(secondary,credential);
+                        const args={source:user.uid,target:login.user.uid,googleProof:await login.user.getIdToken()};
+                        const p=await identity({op:'mergePreview',...args});setCandidate({args,p});
+                    }finally{await f.signOut(secondary);}
+                }catch(e){setMsg(e.message);}finally{setBusy(false);}
+            }
+            async function merge(){setBusy(true);try{await identity({op:'merge',...candidate.args,stamp:candidate.p.stamp});const r=await identity({op:'resolve'});if(r.token)await window.fb.signInWithCustomToken(window.fb.auth,r.token);setCandidate(null);setMsg('החשבונות מוזגו');}catch(e){setMsg(e.message);}finally{setBusy(false);}}
+            if(!user.uid.startsWith('guest_'))return null;
+            return <div className="rk-office-tools">{!candidate?<button disabled={busy} onClick={link}>קישור חשבון Google</button>:<><p>{candidate.p.source.name} ← {candidate.p.target.name} · יתרה מאוחדת {formatMoney(candidate.p.balance)}</p>{candidate.p.conflict?<p>יש לפנות למנהל לבחירת סוכן.</p>:<button disabled={busy} onClick={merge}>אישור המיזוג</button>}<button onClick={()=>setCandidate(null)}>ביטול</button></>}{msg&&<p role="status">{msg}</p>}</div>;
+        }
+        function ContactSettings(){
+            const [info,I]=useState(null),[phone,P]=useState(''),[msg,M]=useState(''),[busy,B]=useState(false);
+            useEffect(()=>{let live=true;identity({op:'contactInfo'}).then(r=>{if(live){I(r);P(r.phone);}}).catch(e=>{if(live)M(e.message);});return()=>{live=false;};},[]);
+            if(!info?.allowed)return msg?<p role="alert">{msg}</p>:null;
+            return <form className="rk-office-tools" onSubmit={async e=>{e.preventDefault();B(true);try{const r=await identity({op:'contact',phone});P(r.phone);M('מספר המועדון נשמר');}catch(err){M(err.message);}finally{B(false);}}}><label>מספר WhatsApp לבקשות הצטרפות ללא סוכן <input type="tel" dir="ltr" required value={phone} onChange={e=>P(e.target.value)}/></label><button disabled={busy}>שמירת מספר המועדון</button>{msg&&<p role="status">{msg}</p>}</form>;
+        }
+        function WalletQueue({queue=false,user}){
+            const [rows,R]=useState([]),[amount,A]=useState(''),[direction,D]=useState('in'),[version,V]=useState(0),[msg,M]=useState(''),[busy,B]=useState(false);
+            const pending=useRef(null);
+            useEffect(()=>{let live=true;window.RackOffice.office({op:'walletList',queue}).then(r=>{if(live)R(r.rows);}).catch(e=>{if(live)M(e.message);});return()=>{live=false;};},[queue,user.uid,version]);
+            async function perform(action){if(busy)return;B(true);M('');try{await window.RackOffice.office(action);pending.current=null;A('');V(n=>n+1);M('הפעולה נשמרה');}catch(e){M(e.message);}finally{B(false);}}
+            const title={approved:'אושרה',cancelled:'בוטלה',rejected:'נדחתה',pending:'ממתינה'};
+            return <section className="rk-office-tools"><h2>בקשות קופה</h2>{!queue&&<form onSubmit={e=>{e.preventDefault();const n=Number(amount)*(direction==='in'?1:-1);if(pending.current?.amount!==n)pending.current={op:'walletSubmit',amount:n,id:crypto.randomUUID()};perform(pending.current);}}><select aria-label="סוג בקשה" value={direction} onChange={e=>D(e.target.value)}><option value="in">טעינת צ׳יפים</option><option value="out">משיכת צ׳יפים</option></select> <input type="number" min=".01" step=".01" required placeholder="סכום" aria-label="סכום" value={amount} onChange={e=>A(e.target.value)}/> <button disabled={busy}>שליחת בקשה לקופה</button></form>}
+            {rows.map(r=><article key={r.id}>{r.name} · <bdi>{formatMoney(Math.abs(r.amount))}</bdi> · {r.amount>0?'טעינה':'משיכה'} · {title[r.status]} {r.status==='pending'&&<>{queue&&<button disabled={busy} onClick={()=>perform({op:'transfer',targetUid:r.uid,amount:r.amount,requestId:r.id,walletId:r.id})}>אישור</button>} <button disabled={busy} onClick={()=>perform({op:queue?'walletReject':'walletCancel',id:r.id})}>{queue?'דחייה':'ביטול'}</button></>}</article>)}{!rows.length&&!msg&&<p>אין בקשות קופה להצגה</p>}{msg&&<p role="status">{msg}</p>}</section>;
+        }
+
+        function CashierDesk({members,user,manager,club,section,onSection,onMember,loading}){
+            const [report,R]=useState(null),[version,V]=useState(0),[err,E]=useState('');
+            useEffect(()=>{let live=true;window.RackOffice.office({op:'report'}).then(r=>{if(live){R(r);E('');}}).catch(e=>{if(live)E(e.message);});return()=>{live=false;};},[user.uid,version]);
+            const visible=members.filter(m=>!m.mergedInto&&(manager||m.uid===user.uid||m.agentUid===user.uid));
+            const Cashier=window.ClubCashier.Cashier;
+            return <Cashier key={section} initialTab={section==='members'?'members':'trade'} members={visible} treasury={visible.find(m=>m.uid===club?.ownerUid)} accounting={{players:Object.fromEntries((report?.rows||[]).map(r=>[r.uid,r]))}} loading={loading} error={err} onRefresh={()=>V(n=>n+1)} onBack={()=>onSection('overview')} onWallet={()=>onSection('wallet')} onManage={()=>onSection('requests')} onMember={onMember} onSettlement={()=>onSection('report')} avatarUrl={avatarUrl} canTransfer={manager} clubId={CLUB_ID} viewerId={user.uid} call={(name,d)=>window.RackOffice.office(name==='pkClubDirectory'?{op:'history',cursor:d.cursor}:{op:'transfer',targetUid:d.targetUid,amount:d.amount,requestId:d.requestId})}/>;
+        }
+
+        function PendingView({ user,clubName, status, onBack }) {
             const banned = status === 'banned', rejected = status === 'rejected';
-            const icon = banned ? 'fa-ban' : rejected ? 'fa-circle-xmark' : 'fa-clock-rotate-left';
-            const iconColor = banned || rejected ? 'text-rose-500' : 'text-amber-500';
-            const spin = ''; // Approval is a waiting state, not an active loading operation.
-            return <div className="club-surface club-pending h-full w-full aurora-bg text-slate-300 flex justify-center items-center font-bold text-xl flex-col gap-4 px-6">
-                <i className={`fa-solid ${icon} text-4xl ${iconColor}${spin}`}></i>
-                <div className="text-center leading-relaxed">
-                    {banned ? <>הגישה שלך לקלאב{clubName ? <span className="text-emerald-400"> "{clubName}"</span> : ''} נחסמה על ידי בעל הקלאב.</>
-                    : rejected ? <>בקשת ההצטרפות שלך{clubName ? <span className="text-emerald-400"> ל"{clubName}"</span> : ''} נדחתה.</>
-                    : <>ממתין לאישור בעל הקלאב{clubName ? <span className="text-emerald-400"> "{clubName}"</span> : ''}...</>}
-                </div>
-                {onBack && !NO_CLUBS && <button onClick={onBack} className="bg-slate-800 hover:bg-slate-700 border border-white/10 text-white text-sm font-bold px-6 py-2.5 rounded-xl">🏛️ חזרה לרשימת הקלאבים</button>}
-                <AccountDeletionRequest/><button onClick={()=>window.fb.signOut(window.fb.auth)} className="text-sm text-slate-500 underline font-normal">התנתק</button>
-            </div>;
+            return <section className="approval-wait" dir="rtl">
+                <header className="approval-brand"><img src="/icon-192.png" alt=""/><strong>RUMMIKUBE</strong></header>
+                <div className="approval-body"><div className="approval-card">
+                    {banned||rejected?<i aria-hidden="true" className="fa-solid fa-circle-xmark"/>:<img className="approval-clock" alt="" src="/assets/waiting-clock.webp"/>}
+                    <h1>{banned?'הגישה למועדון נחסמה':rejected?'בקשת ההצטרפות נדחתה':'ממתין לאישור בעל הקלאב'}</h1>
+                    <strong className="approval-club">{clubName||'RUMMIKUBE'}</strong>
+                    {!banned&&!rejected&&user?.uid&&<details className="approval-share"><summary>שליחת הבקשה ב־WhatsApp</summary><RequestCard user={user} club={clubName||'RUMMIKUBE'}/></details>}
+                </div><button className="approval-logout" onClick={()=>window.fb.signOut(window.fb.auth)}>התנתק</button>
+                <AccountDeletionRequest/>{onBack&&!NO_CLUBS&&<button onClick={onBack}>חזרה לרשימת המועדונים</button>}</div>
+            </section>;
         }
 
         /* ================================================================
@@ -5234,7 +5330,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                             )}
                             <h2 className="text-3xl font-black text-white">{user.username}</h2>
-                            <div className="text-[11px] text-slate-500 font-black tracking-[0.25em] mt-1" dir="ltr">ID: {user.playerId || '------'}</div>
+                            <button onClick={()=>navigator.clipboard.writeText(user.playerId).then(()=>showToast('המזהה הועתק','success')).catch(()=>showToast(user.playerId,'info'))} disabled={!user.playerId}>העתקת מזהה · {user.playerId}</button><GuestLink user={user}/><WalletQueue user={user}/>{!canOpenManagement(user)&&<ContactSettings/>}
                             <div className="flex justify-center gap-2 mt-3">
                                 <input value={nameDraft} onChange={e=>setNameDraft(e.target.value)} placeholder="שם תצוגה חדש..." className="bg-slate-900 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-emerald-500/50 w-40" />
                                 {nameDraft.trim() && <button onClick={saveName} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 rounded-xl">שמור</button>}
@@ -6761,8 +6857,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             );
         }
 
-        function BackofficeView({ user, clubSettings, showToast }) {
-            const [section,setSection] = useState('overview');
+        function BackofficeView({ user, clubSettings, showToast,initialSection='overview' }) {
+            const [section,setSection] = useState(initialSection);
             const [memberListState,setMemberListState] = useState('loading');
             const [usersList, setUsersList] = useState([]);
             const god = isGodUser(user);
@@ -6805,8 +6901,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [memFilter, setMemFilter] = useState('all'); // all / agents / managers / banned
             const transferInFlight = useRef(false);
             const [balBox, setBalBox] = useState(null);        // מודל הפקדה/משיכה: { mem, dir, amt }
-            const [mergeBox, setMergeBox] = useState(null);    // מודל מיזוג-כפילות: { keep, drops:[...] }
-            const [mergeAllBusy, setMergeAllBusy] = useState(false);
             const [clubStats, setClubStats] = useState(null);  // דוח רייק-אמיתי + בוטים-מול-אנושיים
             const [clubStatsBusy, setClubStatsBusy] = useState(false);
             const loadClubStats = async (apply) => {
@@ -6818,7 +6912,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch (e) { showToast(fnErr(e), 'error'); }
                 finally { setClubStatsBusy(false); }
             };
-            const [mergeBusy, setMergeBusy] = useState(false);
             const [roleEditUser, setRoleEditUser] = useState(null);
             const [roleDraft, setRoleDraft] = useState({ role: ROLES.PLAYER, managedGames: [] });
             const [rakeDraft, setRakeDraft] = useState(clubSettings.rakePct);
@@ -6879,8 +6972,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [assignFor, setAssignFor] = useState(null); // בקשה שממתינה לבחירת סוכן
             const approveWith = async (memId, agent) => {
                 try {
-                    const extra = agent ? { agentUid: agent.uid, agentPct: Number(agent.agentSharePct) || 50 } : {};
-                    await window.fb.updateDoc(window.fb.doc(window.fb.db, "memberships", memId), { status: 'approved', ...extra });
+                    const member=usersList.find(m=>m.id===memId);
+                    await window.fb.httpsCallable(window.fb.functions,'rkAccount')({op:'approve',uid:member.uid,agent:agent?.uid});
                     setAssignFor(null);
                     showToast(agent ? `השחקן אושר ושויך ל${agent.username}` : "השחקן אושר", "success");
                 } catch(e) { showToast("שגיאה באישור", "error"); }
@@ -6893,7 +6986,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
             const handleReject = async (u) => {
                 if (!window.confirm(`לדחות את ${u.username}? הקלאב ייעלם מהמסך שלו. הוא יוכל לבקש שוב דרך מזהה הקלאב.`)) return;
-                try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "memberships", u.id), { status: 'rejected', rejectedAt: Date.now() }); showToast("הבקשה נדחתה", "info"); }
+                try { await identity({op:'reject',uid:u.uid}); showToast("הבקשה נדחתה", "info"); }
                 catch(e) { showToast("שגיאה בדחייה", "error"); }
             };
             // מחיקת שחקן לצמיתות (בעלים/GOD) — מוחק חברות + מסמך-משתמש דרך Cloud Function.
@@ -6917,7 +7010,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch (e) { showToast(fnErr(e), 'error'); }
             };
             // פתיחת מודל הפקדה/משיכה במקום window.prompt - עם תצוגה חיה של שתי היתרות
-            const adjustBalance = (target, isDeposit) => {if (!transferInFlight.current) setBalBox({ mem: target, dir: isDeposit ? 'in' : 'out', amt: '' });};
+            const treasuryBalance=Number(usersList.find(m=>m.uid===clubSettings?.ownerUid)?.balance||0);
+            const adjustBalance = (target, isDeposit) => {if (!transferInFlight.current) setBalBox({requestId:crypto.randomUUID(), mem: target, dir: isDeposit ? 'in' : 'out', amt: '' });};
             const applyBalance = async () => {
                 if (!balBox || transferInFlight.current || !canUseCashier) return;
                 const target = balBox.mem, isDeposit = balBox.dir === 'in';
@@ -6926,10 +7020,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const amount = round2(parseFloat(balBox.amt));
                 if (!Number.isFinite(amount) || amount < 0.01) return;
                 transferInFlight.current = true;
-                setBalBox(null);
                 try {
                     // הקופה מאומתת בשרת: רק צוות רשאי, הסכום מעוגל ומאומת, נרשם ליומן.
-                    await window.fb.httpsCallable(window.fb.functions, 'walletAdjust')({ clubId: CLUB_ID, targetUid: target.uid, dir: isDeposit ? 'in' : 'out', amount });
+                    await window.RackOffice.office({op:'transfer',requestId:balBox.requestId,targetUid:target.uid,amount:isDeposit?amount:-amount});
+                    setBalBox(null);
                     showToast(isDeposit ? `הופקדו ${formatMoney(amount)} ל-${target.username}` : `נמשכו ${formatMoney(amount)} מ-${target.username}`, "success");
                 } catch (e) { showToast((e && e.message && !/internal|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה", "error"); }
                 finally {transferInFlight.current=false;}
@@ -7046,7 +7140,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             // סוכן רואה רק את המופנים שלו; בעלים/מנהל רואים הכל.
             // 'rejected' מסונן — אחרת דחוי חוזר לרשימת הממתינים לנצח.
-            const canApproveAll = isOwner || user.role === ROLES.MANAGER;
+            const canApproveAll = god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid || isOwner || user.role === ROLES.MANAGER;
             const pendingUsers = usersList.filter(u => u.status !== 'approved' && u.status !== 'rejected' && u.status !== 'banned' && !u.isBot)
                 .filter(u => canApproveAll || u.agentUid === user.uid);
             const agents = usersList.filter(u => u.status === 'approved' && u.role === ROLES.AGENT && !u.isBot);
@@ -7079,65 +7173,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const copyText = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); showToast(msg, "success"); } catch(e) { showToast(txt, "info"); } };
             const realPlayers = usersList.filter(u => u.status === 'approved' && !u.isBot);
             // סוכן שאינו בעלים/מנהל רואה ומנהל רק את השחקנים שלו
-            const players = usersList.filter(u => (u.status === 'approved' || u.status === 'banned') && u.uid && !u.isBot && u.uid !== 'bot_bank')
+            const players = usersList.filter(u => (u.status === 'approved' || u.status === 'banned') && u.uid && !u.mergedInto && !u.isBot && u.uid !== 'bot_bank')
                 .filter(u => canUseCashier || u.uid === user.uid || u.agentUid === user.uid)
                 .filter(u => memFilter === 'all' || (memFilter === 'agents' && u.role === ROLES.AGENT) || (memFilter === 'managers' && u.role === ROLES.MANAGER) || (memFilter === 'banned' && u.status === 'banned'))
-                .filter(u => !search || (u.username||'').toLowerCase().includes(search.toLowerCase()) || (u.email||'').toLowerCase().includes(search.toLowerCase()) || (u.playerId||'').toLowerCase().includes(search.toLowerCase()))
+                .filter(u => !search || (u.username||'').toLowerCase().includes(search.toLowerCase()) || (u.email||'').toLowerCase().includes(search.toLowerCase()) || String(u.phone||'').includes(search) || (u.playerId||'').toLowerCase().includes(search.toLowerCase()))
                 .sort((a,b) => Number(b.uid === user.uid) - Number(a.uid === user.uid));
 
-            // זיהוי כפילויות לפי טלפון: אורח שנכנס שוב-ושוב מקבל uid חדש בכל פעם (החיה עם 500+400).
-            // מנרמלים ספרות בלבד, ומקבצים לפי טלפון. שחקן עם ≥2 חשבונות = כפילות למיזוג.
-            const phoneKey = (u) => {
-                let d = String(u.phone || u.playerId || '').replace(/\D/g, '');
-                if (!d) return '';
-                if (d.startsWith('972') && d.length >= 11) d = '0' + d.slice(3);      // קידומת-מדינה → 0
-                else if (d.length === 9 && d[0] === '5') d = '0' + d;                 // נייד בלי 0 מוביל
-                return d.length >= 6 ? d : '';
-            };
-            const phoneGroups = {};
-            (canManageAny ? realPlayers : players).filter(u => !u.isBot).forEach(u => { const k = phoneKey(u); if (!k) return; (phoneGroups[k] = phoneGroups[k] || []).push(u); });
-            const dupsOf = (u) => { const k = phoneKey(u); if (!k) return []; return (phoneGroups[k] || []).filter(o => (o.uid || o.id) !== (u.uid || u.id)); };
-            const openMerge = (u) => { const drops = dupsOf(u); if (!drops.length) return; setMergeBox({ keep: u, drops }); };
-            const doMergeDup = async () => {
-                if (!mergeBox || mergeBusy) return; setMergeBusy(true);
-                const keepUid = mergeBox.keep.uid || mergeBox.keep.id;
-                try {
-                    for (const d of mergeBox.drops) {
-                        const dropUid = d.uid || d.id;
-                        if (!dropUid || dropUid === keepUid) continue;
-                        await window.fb.httpsCallable(window.fb.functions, 'godMergePlayers')({ keepUid, dropUid, clubId: CLUB_ID });
-                    }
-                    showToast('הכפילויות מוזגו לחשבון אחד ✓', 'success');
-                    setMergeBox(null);
-                } catch (e) { showToast(fnErr(e), 'error'); }
-                finally { setMergeBusy(false); }
-            };
-            // מיזוג-אצווה: מאחד את כל הקבוצות עם אותו טלפון בבת-אחת (יתרות+סטטיסטיקה מסוכמות).
-            const doMergeAllDups = async () => {
-                if (mergeAllBusy) return;
-                const groups = Object.values(phoneGroups).filter(g => g.length >= 2);
-                if (!groups.length) { showToast('לא נמצאו כפילויות טלפון', 'success'); return; }
-                const totalDrops = groups.reduce((s, g) => s + (g.length - 1), 0);
-                if (!window.confirm(`נמצאו ${groups.length} קבוצות של אותו טלפון · ${totalDrops} חשבונות ימוזגו לחשבון אחד לכל טלפון (היתרות והסטטיסטיקה יסוכמו). להמשיך?`)) return;
-                setMergeAllBusy(true);
-                let ok = 0, fail = 0;
-                try {
-                    for (const g of groups) {
-                        const score = (u) => (u.status === 'approved' ? 1e15 : 0) + (Number(u.balance) || 0);
-                        let keep = g[0]; for (const u of g) if (score(u) > score(keep)) keep = u;
-                        const det = g.find(u => (u.uid || u.id) === `guest_${phoneKey(u)}`); if (det) keep = det;
-                        const keepUid = keep.uid || keep.id;
-                        for (const u of g) {
-                            const dropUid = u.uid || u.id;
-                            if (!dropUid || dropUid === keepUid) continue;
-                            try { await window.fb.httpsCallable(window.fb.functions, 'godMergePlayers')({ keepUid, dropUid, clubId: CLUB_ID }); ok++; }
-                            catch (e) { fail++; }
-                        }
-                    }
-                    showToast(`מוזגו ${ok} חשבונות${fail ? ` · ${fail} נכשלו` : ''} ✓`, fail ? 'error' : 'success');
-                } finally { setMergeAllBusy(false); }
-            };
-            // חסימת מספר-טלפון ישירות (גם בלי חשבון קיים — למשל אחרי שמחקת שחקן)
             const blockPhoneDirect = async () => {
                 const ph = window.prompt('הזן מספר-טלפון לחסימה קבועה.\nהשחקן לא יוכל להיכנס עם המספר הזה — גם אם יירשם מחדש כאורח:');
                 if (!ph || !ph.trim()) return;
@@ -7159,11 +7200,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return (
                 <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
-                        <RackManage section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
-                        {section==='overview' && <>
+                        <RackManage pending={pendingUsers.length} section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
+                        {section==='overview' && <div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>}
+                        {['cashier','members'].includes(section) && <CashierDesk members={usersList} user={user} manager={canUseCashier} club={clubSettings} section={section} onSection={setSection} onMember={setPlayerFile} loading={memberListState==='loading'}/>}
+                        {section==='report' && <window.RackOffice.Report/>}
+                        {section==='wallet' && canUseCashier && <WalletQueue queue user={user}/>}
+                        {section==='settings' && <ContactSettings/>}
+                        {section==='settings' && (god||isSiteOwner(user)) && <MergeAccounts members={usersList}/>}
+                        {section==='settings' && <>
                         <div className="flex gap-2 flex-wrap mb-3">
                             {god && <button className="text-xs text-slate-400" onClick={handleDeleteBots}>מחיקת בוטים</button>}
-                            {user.role===ROLES.SUPER_ADMIN && Object.values(phoneGroups).some(g=>g.length>=2) && <button onClick={doMergeAllDups} disabled={mergeAllBusy}>מיזוג חשבונות כפולים</button>}
                         </div>
 
                         <div id="bo-overview" className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -7227,7 +7273,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         <label className="text-slate-400 text-xs font-bold mb-1 block uppercase tracking-widest">שם הקלאב</label>
                                         <input value={clubNameDraft} onChange={e=>setClubNameDraft(e.target.value)} maxLength={30} placeholder={clubSettings?.name || ''} className="bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-white font-black w-56 outline-none focus:border-emerald-500/60" />
                                     </div>
-                                    <button onClick={async () => { const nm = clubNameDraft.trim(); if (nm.length < 2) return showToast("שם בין 2 ל-30 תווים", "error"); try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID), { name: nm }); setClubNameDraft(''); showToast("שם הקלאב עודכן!", "success"); } catch(e) { showToast("שגיאה", "error"); } }} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-6 py-3 rounded-xl font-bold shadow-lg">שנה שם</button>
+                                    <button onClick={async () => { const nm = clubNameDraft.trim(); if (!returning && nm.length < 2) return showToast("שם בין 2 ל-30 תווים", "error"); try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID), { name: nm }); setClubNameDraft(''); showToast("שם הקלאב עודכן!", "success"); } catch(e) { showToast("שגיאה", "error"); } }} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-6 py-3 rounded-xl font-bold shadow-lg">שנה שם</button>
                                 </div>
                                 <div className="mb-4 pb-4 border-b border-white/5">
                                     <label className="text-slate-400 text-xs font-bold mb-1 block uppercase tracking-widest">📣 הודעה קופצת לכל חברי הקלאב</label>
@@ -7303,6 +7349,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             </div>
                         )}
 
+                        </>}
+                        {section==='requests' && <>
                         {/* בקשות הצטרפות */}
                         <div className="glass-panel p-6 rounded-3xl mb-6">
                             <h3 className="text-lg font-black text-white mb-4 flex items-center gap-2">
@@ -7353,6 +7401,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             </div>
                         , document.body)}
 
+                        </>}
+                        {section==='settings' && <>
                         {/* ===== אזור הסוכנים ===== */}
                         {(isOwner || isAgentOnly) && (
                             <div className="glass-panel p-6 rounded-3xl mb-6 border border-purple-500/20">
@@ -7423,11 +7473,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             {players.length===0 && <p role="status" className="py-3 text-sm">{memberListState==='loading'?'טוען שחקנים…':memberListState==='error'?'טעינת רשימת השחקנים נכשלה.':search?'לא נמצאו שחקנים בחיפוש הזה.':'אין שחקנים להצגה.'}</p>}
                             <div className="club-player-grid">
                                 {players.map((u, pi) => {
-                                    // תוצאה מאוחדת: מסכם את כל החשבונות של אותו טלפון, כדי שתראה
-                                    // מספר אחד ברור (רווח/הפסד) גם כשהשחקן פוצל לכמה חשבונות-אורח.
-                                    const dups = dupsOf(u);
-                                    const net = round2(((u.stats && u.stats.totalProfit) || 0) + dups.reduce((s, d) => s + ((d.stats && d.stats.totalProfit) || 0), 0));
-                                    const consBal = round2((u.balance || 0) + dups.reduce((s, d) => s + (d.balance || 0), 0));
+                                    const net=round2(u.stats?.totalProfit||0);
+                                    const consBal=round2(u.balance||0);
                                     return (
                                     <div key={u.id} className="club-player-card rk-rise bg-slate-900/70 rounded-2xl p-3 border border-white/5 hover:border-emerald-500/30 transition-colors" style={{ animationDelay: Math.min(pi, 12) * 35 + 'ms' }}>
                                         {/* שורה עליונה: זהות + יתרה (תמיד גלויה, מיושרת) */}
@@ -7444,23 +7491,20 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                             <div className="text-left shrink-0">
                                                 <div className="text-emerald-300 font-black text-base leading-none" dir="ltr">{formatMoney(consBal)} נק׳</div>
                                                 <div className={`text-[10px] font-black leading-none mt-1 ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-500'}`} dir="rtl" title="תוצאת משחקים מאוחדת (רווח/הפסד)">תוצאה: {net > 0 ? 'הרוויח ' : net < 0 ? 'הפסיד ' : '±'}{formatMoney(Math.abs(net))} נק׳</div>
-                                                {dups.length > 0 && <div className="text-[9px] text-amber-400 font-bold leading-none mt-0.5" dir="rtl">🔗 מאוחד · {dups.length + 1} חשבונות</div>}
                                             </div>
                                         </div>
                                         {/* שורה תחתונה: פעולות ברוחב מלא, בלי חפיפה */}
                                         <div className="flex items-center gap-2 mt-2.5">
-                                            {u.uid !== user.uid && <>
-                                            {canUseCashier && <><button type="button" onClick={()=>adjustBalance(u, true)} className="flex-1 h-9 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 hover:from-emerald-400 text-white font-black text-sm shadow-md flex items-center justify-center gap-1"><span aria-hidden="true" className="text-lg">+</span> הטען צ׳יפים</button>
+                                            {canUseCashier && u.uid!==clubSettings?.ownerUid && <><button type="button" onClick={()=>adjustBalance(u, true)} className="flex-1 h-9 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 hover:from-emerald-400 text-white font-black text-sm shadow-md flex items-center justify-center gap-1"><span aria-hidden="true" className="text-lg">+</span> הטען צ׳יפים</button>
                                             <button onClick={()=>adjustBalance(u, false)} className="flex-1 h-9 rounded-xl bg-slate-800 hover:bg-rose-900 text-white font-black text-sm border border-white/10 flex items-center justify-center gap-1"><span className="text-lg">−</span> משוך</button></>}
+                                            {u.uid !== user.uid && <>
                                             {isOwner && (
                                                 <button onClick={()=>openRoleEditor(u)} className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-blue-900 text-slate-300 hover:text-white border border-white/10 shrink-0" title="תפקיד ושיוך סוכן"><i className="fa-solid fa-user-gear text-xs"></i></button>
                                             )}
                                             {canManageAny && (
                                                 <button onClick={()=>toggleBan(u)} className={`w-9 h-9 rounded-xl border transition-colors shrink-0 ${u.status === 'banned' ? 'bg-rose-900/60 border-rose-500 text-rose-300 hover:bg-emerald-900 hover:text-emerald-300' : 'bg-slate-800 border-white/10 text-slate-400 hover:bg-rose-900 hover:text-white'}`} title={u.status === 'banned' ? 'שחרר חסימה' : 'חסום שחקן'}><i className="fa-solid fa-ban text-xs"></i></button>
                                             )}
-                                            {canManageAny && dupsOf(u).length > 0 && (
-                                                <button onClick={()=>openMerge(u)} className="w-9 h-9 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/30 shrink-0 animate-pulse" title={`מזג ${dupsOf(u).length} חשבונות כפולים (אותו טלפון) לחשבון זה`}><i className="fa-solid fa-code-merge text-xs"></i></button>
-                                            )}
+                                            
                                             {canManageAny && !u.isBot && !u.email && (
                                                 <button onClick={()=>resetPin(u)} className="w-9 h-9 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-600 hover:text-white shrink-0" title="אפס קוד אישי (לשחקן ששכח)"><i className="fa-solid fa-key text-xs"></i></button>
                                             )}
@@ -7477,58 +7521,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     </div>
 
                     {/* מודל מיזוג-כפילות: מאחד חשבונות אורח כפולים (אותו טלפון) לחשבון אחד */}
-                    {mergeBox && (() => {
-                        const keepBal = round2(Number(mergeBox.keep.balance) || 0);
-                        const dropSum = mergeBox.drops.reduce((s, d) => s + (Number(d.balance) || 0), 0);
-                        const total = round2(keepBal + dropSum);
-                        return (
-                            <div className="fixed inset-0 z-[500] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl" onClick={()=>!mergeBusy && setMergeBox(null)}>
-                                <div className="glass-panel rounded-3xl p-6 w-full max-w-sm animate-pop-in" onClick={e=>e.stopPropagation()}>
-                                    <div className="flex items-center gap-3 mb-4">
-                                        <span className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0"><i className="fa-solid fa-code-merge text-amber-400"></i></span>
-                                        <div>
-                                            <div className="font-black text-white text-lg">מיזוג חשבונות כפולים</div>
-                                            <div className="text-[11px] text-slate-400">אותו טלפון · {String(mergeBox.keep.phone || mergeBox.keep.playerId || '')}</div>
-                                        </div>
-                                    </div>
-                                    <div className="bg-slate-900/70 rounded-2xl p-3 border border-emerald-500/30 mb-2">
-                                        <div className="text-[10px] text-emerald-300 font-black mb-1">✓ נשאר (חשבון-על)</div>
-                                        <div className="flex items-center gap-2">
-                                            <img src={avatarUrl({ ...mergeBox.keep, uid: mergeBox.keep.id })} className="w-8 h-8 rounded-lg bg-slate-800" />
-                                            <div className="font-bold text-white text-sm flex-1 truncate">{mergeBox.keep.username}</div>
-                                            <div className="text-emerald-300 font-black text-sm" dir="ltr">{formatMoney(keepBal)} נק׳</div>
-                                        </div>
-                                    </div>
-                                    <div className="bg-slate-900/70 rounded-2xl p-3 border border-rose-500/30 mb-3">
-                                        <div className="text-[10px] text-rose-300 font-black mb-1">✗ יימחקו (יתרתם עוברת אליו)</div>
-                                        {mergeBox.drops.map(d => (
-                                            <div key={d.id} className="flex items-center gap-2 mt-1">
-                                                <img src={avatarUrl({ ...d, uid: d.id })} className="w-7 h-7 rounded-lg bg-slate-800" />
-                                                <div className="font-bold text-slate-300 text-sm flex-1 truncate">{d.username}</div>
-                                                <div className="text-slate-400 font-black text-sm" dir="ltr">{formatMoney(Number(d.balance) || 0)} נק׳</div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 mb-4">
-                                        <div className="text-white font-black text-sm">יתרה מאוחדת</div>
-                                        <div className="text-emerald-300 font-black text-lg" dir="ltr">{formatMoney(total)} נק׳</div>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <button onClick={()=>!mergeBusy && setMergeBox(null)} className="flex-1 h-11 rounded-xl bg-slate-800 text-slate-300 font-black border border-white/10">ביטול</button>
-                                        <button onClick={doMergeDup} disabled={mergeBusy} className="flex-1 h-11 rounded-xl bg-gradient-to-b from-amber-400 to-amber-600 text-slate-900 font-black disabled:opacity-60">{mergeBusy ? 'ממזג…' : 'מזג עכשיו'}</button>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })()}
-
                     {/* מודל הפקדה/משיכה: סכומים מהירים + תצוגה חיה של שתי היתרות */}
                     {balBox && (() => {
                         const amt = round2(Number(balBox.amt)) || 0;
                         const dep = balBox.dir === 'in';
-                        const myAfter = round2((user.balance || 0) + (dep ? -amt : amt));
+                        const myAfter = round2(treasuryBalance + (dep ? -amt : amt));
                         const hisAfter = round2((balBox.mem.balance || 0) + (dep ? amt : -amt));
-                        const shortfall = dep ? myAfter < 0 : hisAfter < 0;
+                        const shortfall = dep ? myAfter < 0 : hisAfter < (balBox.mem.bonusOpen||0);
                         const bad = !Number.isFinite(amt) || amt < 0.01 || shortfall;
                         return (
                             <div className="fixed inset-0 z-[500] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl" onClick={()=>setBalBox(null)}>
@@ -7537,7 +7536,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         <img src={avatarUrl({ ...balBox.mem, uid: balBox.mem.id })} className="w-12 h-12 rounded-xl bg-slate-800" />
                                         <div>
                                             <div className="font-black text-white">{dep ? 'הפקדה ל' : 'משיכה מ'}{balBox.mem.username}</div>
-                                            <div className="text-[11px] text-slate-400">{dep ? 'יורד מהיתרה שלך' : 'עובר ליתרה שלך'}</div>
+                                            <div className="text-[11px] text-slate-400">{dep ? 'יורד מיתרת הקופה' : 'עובר ליתרה שלך'}</div>
                                         </div>
                                     </div>
                                     <div className="flex gap-2 mb-3">
@@ -7548,15 +7547,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <input type="number" min="0" autoFocus value={balBox.amt} onChange={e=>setBalBox({ ...balBox, amt: e.target.value })} placeholder="סכום חופשי..." className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-white font-black outline-none focus:border-emerald-500/60 mb-4" dir="ltr" />
                                     <div className="grid grid-cols-2 gap-2 mb-4 text-center">
                                         <div className="bg-slate-950/60 rounded-xl border border-white/5 p-2">
-                                            <div className="text-[10px] text-slate-500 font-bold mb-0.5">היתרה שלך</div>
-                                            <div className={`font-black text-sm ${myAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(user.balance || 0)} ← {formatMoney(myAfter)}</div>
+                                            <div className="text-[10px] text-slate-500 font-bold mb-0.5">יתרת הקופה</div>
+                                            <div className={`font-black text-sm ${myAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(treasuryBalance)} ← {formatMoney(myAfter)}</div>
                                         </div>
                                         <div className="bg-slate-950/60 rounded-xl border border-white/5 p-2">
                                             <div className="text-[10px] text-slate-500 font-bold mb-0.5">של {balBox.mem.username}</div>
                                             <div className={`font-black text-sm ${hisAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(balBox.mem.balance || 0)} ← {formatMoney(hisAfter)}</div>
                                         </div>
                                     </div>
-                                    {shortfall && <p role="status" className="mb-3 text-sm text-rose-400">{dep?'אין מספיק צ׳יפים ביתרת המנהל לטעינה הזו.':'אין מספיק צ׳יפים ביתרת השחקן למשיכה הזו.'}</p>}
+                                    {shortfall && <p role="status" className="mb-3 text-sm text-rose-400">{dep?'אין מספיק צ׳יפים בקופת המועדון לטעינה הזו.':'אין מספיק צ׳יפים ביתרת השחקן למשיכה הזו.'}</p>}
                                     <div className="flex gap-2">
                                         <button disabled={bad} onClick={applyBalance} className={`flex-1 py-3 rounded-xl font-black text-white ${bad ? 'bg-slate-800 opacity-40' : dep ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-700 hover:bg-rose-600'}`}>{dep ? 'אשר טעינה' : 'משוך'} {amt > 0 ? formatMoney(amt) : ''}</button>
                                         <button onClick={()=>setBalBox(null)} className="px-5 py-3 rounded-xl font-bold text-slate-300 bg-slate-800 border border-white/10">ביטול</button>

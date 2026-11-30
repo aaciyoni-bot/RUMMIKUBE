@@ -22,6 +22,7 @@ w.fb = {
 };
 const dir = path.join(__dirname,'../..');
 w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
+for(const js of ['club-cashier','club-report'])w.eval(fs.readFileSync(path.join(dir,'assets/js/'+js+'.js'),'utf8'));
 const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
 const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, useTableOrientation, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
 w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
@@ -90,7 +91,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         await render(h(Lobby,{user}));await click(btn('רמי סגור'));
         assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
-        assert.equal(body().includes('ניהול בוטים'),god);assert.equal(subscriptions.has('users:isBot'),god);
+        assert.equal(body().includes('ניהול בוטים'),false);await click(btn('ניהול'));assert.equal(body().includes('ניהול בוטים'),god);assert.equal(subscriptions.has('users:isBot'),god);
         assert.equal(body().includes('חסימת מספר'),god);
     }
     w.screens.setAccess({uid:'old-identity',god:true});
@@ -103,11 +104,11 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const calls=[],toasts=[];
     const originalSnapshot=w.fb.onSnapshot;
     w.fb.onSnapshot=(key,next,...rest)=>key==='memberships:clubId'
-        ? (next({docs:[{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
+        ? (next({docs:[{id:'treasury_main',data:()=>({uid:'treasury',balance:600,status:'approved',username:'קופה'})},{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
         : originalSnapshot(key,next,...rest);
     const originalCallable=w.fb.httpsCallable;
-    w.fb.httpsCallable=(functions,name)=>name==='walletAdjust'?async args=>{calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
-    const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6},showToast:msg=>toasts.push(msg)});
+    w.fb.httpsCallable=(functions,name)=>name==='rkClubOffice'?async args=>{calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
+    const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'treasury'},showToast:msg=>toasts.push(msg)});
     await render(manage(manager));
     const route=w.location.href;
     await click(btn('שחקנים'));
@@ -120,9 +121,9 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(btn('אשר טעינה 1,000.00').disabled,true);
     assert.match(body(),/אין מספיק צ׳יפים/);
     await click(btn('100.00'));await click(btn('אשר טעינה 100.00'));
-    assert.deepEqual(calls,[{clubId:'main',targetUid:'p1',dir:'in',amount:100}]);
+    assert.equal(calls.length,1);assert.equal(calls[0].op,'transfer');assert.equal(calls[0].targetUid,'p1');assert.equal(calls[0].amount,100);assert.ok(calls[0].requestId);
     assert.match(toasts.at(-1),/100.00.*Rina/);
-    await click(btn('סקירה'));assert.ok(w.document.querySelector('#bo-overview'));
+    await click(btn('בית המועדון'));assert.ok(w.document.querySelector('#bo-overview'));
     assert.equal(w.location.href,route);
     await render(manage({...manager,role:'agent'}));await click(btn('שחקנים'));
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
