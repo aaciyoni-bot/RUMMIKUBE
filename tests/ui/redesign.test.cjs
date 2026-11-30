@@ -23,10 +23,10 @@ w.fb = {
 const dir = path.join(__dirname,'../..');
 w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
-const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={LobbyView, BackofficeView, OrientationNudge, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
+const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, OrientationNudge, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
 w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
 const root = w.ReactDOM.createRoot(w.document.getElementById('root'));
-const btn = label => [...w.document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+const btn = label => [...w.document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===label);
 const body = () => w.document.body.textContent;
 const tables = [{docId:'x',type:'rami',phase:'playing',players:{me:{},p1:{},p2:{},p3:{}},minBuyIn:50,maxPlayers:4},
     {docId:'empty-rami',type:'rami',phase:'waiting',players:{},minBuyIn:75,maxPlayers:4},
@@ -50,6 +50,23 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
     await click(btn('רמי סגור'));assert.match(body(),/רמי סגור/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
     await click(btn('בית ›'));await click(btn('רמיקוב פתוח'));assert.match(body(),/רמיקוב פתוח/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
+    for(const closed of [true,false]){
+        const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
+        const position=i=>w.screens.lessonPosition(closed,i);
+        assert.equal(position(0).rack.length,14);
+        for(let i=0;i<=script.length;i++){
+            const {rack,groups}=position(i);
+            const tiles=[...rack,...Object.values(groups).flat()];
+            assert.equal(new Set(tiles).size,tiles.length,'every tile has exactly one location');
+        }
+        const end=position(script.length);
+        if(closed){assert.equal(end.rack.join(''),'jkldefghiyzmon');assert.equal(end.groups.out.join(''),'c');}
+        else {assert.equal(end.rack.length,0);assert.equal(end.groups.bridge.join(''),'psr');assert.equal(end.groups.blue.join(''),'defq');}
+        await render(h(w.screens.GuidedTable,{key:String(closed),mode:closed?'closed':'open',onExit:noop}));
+        const step=w.document.querySelector('.lesson-line span');
+        await click(w.document.querySelector('.rk-lesson-stone'));assert.equal(step.textContent,'1 / '+script.length);
+        await click(w.document.querySelector('.rk-school footer button:enabled'));assert.equal(step.textContent,'2 / '+script.length);
+    }
     assert.equal(w.screens.canOpenManagement(me),false);
     for(const [role,god,expectsNew] of [['manager',false,true],['super_admin',false,true],['player',true,false]]){
         await render(null);

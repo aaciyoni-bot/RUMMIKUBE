@@ -1008,7 +1008,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/rami-table.css?v=207">
 <script src="assets/js/table-orientation.js?v=198"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
-<link rel="stylesheet" href="assets/css/design-preview.css?v=207">
+<link rel="stylesheet" href="assets/css/design-preview.css?v=209">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1022,7 +1022,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v208';
+        window.__APP_VER = 'v209';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3976,19 +3976,126 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         function tileSeatAvailable(table){
             return table?.phase==='waiting' && Object.values(table.players || {}).filter(Boolean).length < (Number(table.maxPlayers)||4);
         }
+        const lessonTiles = {
+            a:[10,'red'],b:[10,'blue'],c:[10,'gold'],d:[2,'blue'],e:[3,'blue'],f:[4,'blue'],
+            g:[8,'red'],h:[9,'red'],i:[10,'red'],j:[1,'black'],k:[2,'black'],l:[3,'black'],
+            m:[11,'gold'],n:[13,'gold'],o:[12,'gold'],p:[5,'blue'],q:['★','black'],r:[7,'blue'],
+            s:[6,'blue'],t:[6,'gold'],u:[6,'red'],v:[6,'black'],x:[9,'black'],y:[11,'red'],z:[12,'red']
+        };
+        const guidedOpen = [
+            {cmd:'sets',msg:'לחצו על 777 כדי להצמיד את שלוש אבני ה־10.'},
+            {pieces:'abc',to:'opening',msg:'הניחו את שלוש אבני ה־10 במסגרת המוארת. יחד הן שוות 30 נקודות לפתיחה.'},
+            {cmd:'finish',msg:'לחצו על סיום תור כדי לאשר את הפתיחה.'},
+            {wait:true,msg:'התור של נועה. שימו לב לג׳וקר ברצף הכחול.'},
+            {cmd:'runs',msg:'לחצו על 789 כדי לסדר את הרצפים במגש.'},
+            {pieces:'s',to:'bridge',msg:'העבירו את ה־6 הכחול מהרביעייה אל הג׳וקר. שלושת ה־6 שנותרו הם קבוצה חוקית.'},
+            {pieces:'def',to:'blue',msg:'הניחו את הרצף הכחול 2–3–4 במסגרת החדשה.'},
+            {pieces:'q',to:'blue',msg:'צרפו את הג׳וקר שהתפנה לקצה הרצף הכחול. הוא משלים אותו בתור 5.'},
+            {pieces:'ghi',to:'red',msg:'הניחו את הרצף האדום 8–9–10.'},
+            {pieces:'jkl',to:'black',msg:'הניחו את הרצף השחור 1–2–3.'},
+            {cmd:'finish',msg:'כל הסדרות חוקיות. לחצו על סיום תור.'},
+            {wait:true,msg:'נועה מושכת אבן. במגש שלכם נשארו 11 ו־13 כתומים.'},
+            {cmd:'draw',msg:'חסר 12 כתום. משכו אבן מהקופה.'},
+            {wait:true,msg:'משכתם 12 כתום. האבן החדשה מסומנת במגש בזמן התור של נועה.'},
+            {cmd:'runs',msg:'סדרו את שלוש האבנים האחרונות לפי רצף.'},
+            {pieces:'mon',to:'last',msg:'הניחו את הרצף הכתום 11–12–13 על הלוח.'},
+            {cmd:'finish',msg:'המגש ריק. לחצו על סיום תור כדי לסיים את המשחק.'}
+        ];
+        const guidedClosed = [
+            {cmd:'runs',msg:'ברמי סגור הסדרות נשארות על המדפים שלכם. לחצו על 789 לסידור.'},
+            {cmd:'draw',msg:'חסר לכם 12 כתום לרצף. משכו אבן מהקופה.'},
+            {pieces:'x',to:'discard',msg:'משכתם 12 כתום. השליכו את ה־9 השחור הבודד לזריקה האחרונה.'},
+            {wait:true,msg:'התור של נועה. הסדרות שלכם נשארות מוסתרות על המדף.'},
+            {cmd:'draw',msg:'התור חזר אליכם. משכו אבן אחרונה מהקופה.'},
+            {cmd:'runs',msg:'סדרו את המגש. יש בו כעת ארבע סדרות ואבן אחת לסיום.'},
+            {pieces:'c',to:'out',msg:'בחרו את ה־10 הכתום כאבן הסיום. 14 האבנים האחרות ייחשפו יחד.'}
+        ];
+        function lessonPosition(closed, step) {
+            let rack=(closed?'mjnxkdhfegilyz':'mjadgknebhlifc').split(''), groups={}, drawn='';
+            const script=closed?guidedClosed:guidedOpen;
+            for(const turn of script.slice(0,step)) {
+                if(turn.cmd==='sets') rack='abcdefghijk lmn'.replace(/ /g,'').split('');
+                if(turn.cmd==='runs') {
+                    const order=closed?'jkl def ghiyz mon xc':'def ghi jkl mon';
+                    const keys=order.replace(/ /g,'');rack.sort((a,b)=>keys.indexOf(a)-keys.indexOf(b));
+                }
+                if(turn.wait && !closed && !groups.bridge) {groups.bridge=['p','q','r'];groups.sixes=['s','t','u','v'];}
+                if(turn.cmd==='draw') {drawn=closed&&rack.includes('o')?'c':'o';rack.push(drawn);}
+                if(turn.pieces) {
+                    const moving=turn.pieces.split('');
+                    rack=rack.filter(id=>!moving.includes(id));
+                    for(const key of Object.keys(groups)) groups[key]=groups[key].filter(id=>!moving.includes(id));
+                    if(turn.to==='bridge') {groups.bridge=['p','s','r'];groups.free=['q'];}
+                    else groups[turn.to]=[...(groups[turn.to]||[]),...moving];
+                }
+            }
+            return {rack,groups,drawn};
+        }
+        function GuidedTable({mode,onExit}) {
+            const closed=mode==='closed',script=closed?guidedClosed:guidedOpen;
+            const [index,setIndex]=useState(0),[selected,select]=useState(false),[hint,setHint]=useState('');
+            const drag=useRef(null),advanced=useRef(-1),ghost=useRef(null),lastDrop=useRef(null);
+            const moveGhost=ev=>{
+                if(!drag.current || drag.current.id!==ev.currentTarget.dataset.stone || !ghost.current)return;
+                if(Math.hypot(ev.clientX-drag.current.x,ev.clientY-drag.current.y)<5)return;
+                ghost.current.style.display='flex';
+                ghost.current.style.transform='translate('+ev.clientX+'px,'+ev.clientY+'px) translate(-50%,-75%)';
+            };
+            const hideGhost=()=>{if(ghost.current)ghost.current.style.display='none';drag.current=null;};
+            const step=script[index],pos=lessonPosition(closed,index),done=!step;
+            const advance=()=>{if(advanced.current===index)return;advanced.current=index;select(false);setHint('');setIndex(i=>i+1);};
+            useEffect(()=>{if(!step?.wait)return;const timer=setTimeout(advance,1400);return()=>clearTimeout(timer);},[index]);
+            const place=zone=>{if(zone===step?.to && selected){playSnd('place');advance();}};
+            const stone=id=>{
+                const [value,color]=lessonTiles[id],enabled=!!step?.pieces?.includes(id);
+                return <button key={id} type="button" className={'rk-lesson-stone ink-'+color+(enabled?' can-pick':'')+(selected&&enabled?' picked':'')} data-stone={id}
+                    aria-label={(value==='★'?'ג׳וקר':value+' '+({red:'אדום',blue:'כחול',black:'שחור',gold:'כתום'})[color])} aria-disabled={!enabled}
+                    data-new={id===pos.drawn||undefined}
+                    onPointerDown={ev=>{if(!enabled||ev.button!==0)return;drag.current={id,x:ev.clientX,y:ev.clientY};ev.currentTarget.setPointerCapture(ev.pointerId);select(true);setHint('');}}
+                    onPointerMove={moveGhost} onPointerCancel={()=>{hideGhost();select(false);}}
+                    onPointerUp={ev=>{if(drag.current?.id!==id)return;const start=drag.current;hideGhost();const zone=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-lesson-zone]')?.dataset.lessonZone;
+                        if(zone===step.to){lastDrop.current={id,at:performance.now()};playSnd('place');advance();}else if(Math.hypot(ev.clientX-start.x,ev.clientY-start.y)>10)setHint('הניחו במסגרת המסומנת. אפשר גם להקיש עליה.');}}
+                    onClick={ev=>{if(!enabled)return;ev.stopPropagation();if(lastDrop.current?.id===id&&performance.now()-lastDrop.current.at<250)return;select(true);setHint('');}}>{value}{id===pos.drawn&&<small>נמשכה</small>}</button>;
+            };
+            const target=key=><div key={key} className={'rk-lesson-zone'+(step?.to===key?' target':'')} data-lesson-zone={key} onClick={()=>place(key)}>
+                {(pos.groups[key]||[]).map(stone)}{step?.to===key&&<button type="button" className="lesson-target-btn" onClick={()=>selected?place(key):setHint('תחילה בחרו באבן המוארת.')} aria-label="הנחה במסגרת המסומנת">↓</button>}</div>;
+            const zones=Object.keys(pos.groups).filter(key=>pos.groups[key].length);
+            if(step?.to&&!zones.includes(step.to))zones.push(step.to);
+            return <section className="rk-school" dir="rtl"><header><RackBrand inline/><strong>{closed?'הדרכת רמי סגור':'הדרכת רמיקוב פתוח'}</strong><button onClick={onExit}>{done?'חזרה ללובי':'דלג ללובי'}</button></header>
+                {done?<div className="lesson-result"><span className="lesson-medal">★</span><h1>סיימתם את ההדרכה!</h1><p>{closed?'סגרתם עם 14 אבנים בסדרות.':'כל האבנים שלכם על הלוח.'}</p><button className="rk-btn rk-cyan" onClick={onExit}>חזרה ללובי</button></div>:
+                <><div className="lesson-line"><span>{index+1} / {script.length}</span><p aria-live="polite">{hint||step.msg}</p></div>
+                <div className="lesson-felt"><aside><img src="assets/avatars/av-west-woman.webp" alt=""/><b>נועה</b><small>{step.wait?'בתור':'ממתינה'}</small></aside>
+                <div className="lesson-surface">{zones.map(target)}{!zones.length&&<span>{closed?'ערמת הזריקה':'שולחן ההדרכה'}</span>}</div></div>
+                <div ref={ghost} className="lesson-ghost" aria-hidden="true" dir="ltr">{(step.pieces||'').split('').map(id=><i key={id} className={'rk-lesson-stone ink-'+lessonTiles[id][1]}>{lessonTiles[id][0]}</i>)}</div>
+                <div className="lesson-shelf"><small>המגש שלך · {pos.rack.length} אבנים</small><div dir="ltr">{pos.rack.map(stone)}</div></div>
+                <footer>{[['sets','777 · קבוצות'],['runs','789 · רצפים'],['draw','משוך אבן'],['finish','סיים תור']].filter(([cmd])=>!closed||cmd!=='sets').map(([cmd,name])=><button type="button" key={cmd} disabled={step.cmd!==cmd} onClick={()=>{playSnd(cmd==='draw'?'draw':'check');advance();}}>{name}</button>)}</footer></>}
+            </section>;
+        }
         function RackHome({user,tables,mine,avatar,version,level,onGame,onResume,children}){
             const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
-            return <section className="rk-ui rk-home" dir="rtl">
-                <header className="rk-home-heading">
-                    <div className="rk-profile"><img className="rk-avatar" src={avatar} alt=""/><div><strong>RUMMIKUBE</strong><small>{level} · {version}</small></div></div>
-                    <div className="rk-wallet rk-surface"><RackCoins/><div>ארנק<strong>{rackAmount(user.balance)}</strong><small>צ׳יפים וירטואליים</small></div></div>
-                    <h1>שלום, <bdi>{user.username || 'שחקן'}</bdi></h1>
-                </header>
+            const seenKey='rk-first-lesson-v1:'+user.uid;
+            const [lesson,setLesson]=useState(()=>{
+                if(mine || !user.uid || !user.joinedAt || Number(user.stats?.gamesPlayed)>0 || user.guidedLessonSeen)return null;
+                try { if(localStorage.getItem(seenKey))return null; } catch {}
+                return 'open';
+            });
+            const rememberLesson=()=>{
+                try { localStorage.setItem(seenKey,'1'); } catch {}
+                if(user.uid && !user.guidedLessonSeen && window.fb?.updateDoc)
+                    window.fb.updateDoc(window.fb.doc(window.fb.db,'users',user.uid),{guidedLessonSeen:true}).catch(()=>{});
+            };
+            useEffect(()=>{if(lesson && user.uid)rememberLesson();},[!!lesson,user.uid]);
+            if(lesson)return <GuidedTable key={lesson} mode={lesson} onExit={()=>setLesson(null)}/>;
+            return <section className="rk-ui rk-home rk-salon" dir="rtl">
+                <header className="salon-head"><div className="salon-person"><img src={avatar} alt=""/><div><small>{level}</small><h1>שלום, <bdi>{user.username || 'שחקן'}</bdi></h1></div></div>
+                    <div className="salon-bank"><RackCoins/><div><small>ארנק צ׳יפים</small><strong>{rackAmount(user.balance)}</strong></div></div></header>
+                <div className="salon-title"><RackBrand inline/><h2>בחירת משחק</h2></div>
                 {mine && <button className="rk-btn rk-cyan rk-wide" onClick={()=>onResume(mine)}>חזרה לשולחן שלי <i aria-hidden="true" className="fa-solid fa-arrow-left"/></button>}
-                <section className="rk-games"><h2>בחירת משחק</h2>
-                    <div className="rk-switch rk-game-picker">{[['rami','רמי סגור'],['rummikub','רמיקוב פתוח']].map(([game,name])=>
-                        <button key={game} onClick={()=>onGame(game)}><RackMotif game={game}/><span>{name}</span><i className="fa-solid fa-arrow-left" aria-hidden="true"/></button>)}</div>
-                </section>
+                <div className="salon-doors">{[['rami','רמי סגור','rami'],['rummikub','רמיקוב פתוח','rummikub'],['open','הדרכת רמיקוב','learn'],['closed','הדרכת רמי סגור','closed-learn']].map(([id,label,skin])=>
+                    <button key={id} className={'salon-door door-'+skin} onClick={()=>['open','closed'].includes(id)?setLesson(id):onGame(id)} aria-label={label}>
+                        {(id==='open'||id==='closed')&&<img alt="" className="door-tutor" src={'assets/avatars/'+(id==='open'?'av-west-woman':'av-graduation-student')+'.webp'}/>}
+                        <span aria-hidden="true" className="door-art">{(id==='rami'?[7,7,7]:id==='rummikub'?[7,8,9]:id==='open'?[10,10,10]:[11,12,13]).map((n,i)=><i key={i}>{n}</i>)}</span>
+                        <span className="door-label">{label}</span><span className="door-action">{id==='open'||id==='closed'?'התחלת שיעור':'בחירת שולחן'} <i aria-hidden="true">←</i></span></button>)}</div>
                 <dl className="rk-facts">{[['tables','שולחנות פנויים',tables.length],['seats','מקומות תפוסים',seats],['player-id','מזהה שחקן',user.playerId || '—']].map(([symbol,label,value])=><div key={label} className="rk-surface"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
                 {children}<AccountDeletionRequest/>
             </section>;
