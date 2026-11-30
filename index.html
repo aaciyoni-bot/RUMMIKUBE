@@ -1008,7 +1008,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/rami-table.css?v=207">
 <script src="assets/js/table-orientation.js?v=198"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
-<link rel="stylesheet" href="assets/css/design-preview.css?v=210">
+<link rel="stylesheet" href="assets/css/design-preview.css?v=211">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1018,11 +1018,56 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
-    <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p>מתחברים למשחק…</p></div>
+<div id="orizis-intro" aria-label="RUMMIKUBE · BY ORIZIS TECHNOLOGY">
+  <style>
+    #orizis-intro { position:fixed; inset:0; z-index:999999; background:#020814!important; display:flex; align-items:center; justify-content:center; transition:opacity .25s ease; }
+    #orizis-intro.oi-out { opacity:0; pointer-events:none; }
+    #orizis-intro video { width:100%; height:100%; object-fit:contain; }
+    #orizis-intro .oi-controls { position:absolute; bottom:max(24px,env(safe-area-inset-bottom)); left:24px; right:24px; display:flex; justify-content:space-between; gap:16px; direction:ltr; }
+    #orizis-intro button { border:1px solid #598497; border-radius:24px; color:#f3f8ff; background:#041224d9; padding:10px 18px; font:600 13px Arial,sans-serif; cursor:pointer; }
+    #orizis-intro button:focus-visible { outline:2px solid #63dcff; outline-offset:4px; }
+    @media(prefers-reduced-motion:reduce) { #orizis-intro { transition:none; } }
+  </style>
+  <video muted playsinline preload="metadata" poster="assets/video/rummikube-launch-portrait.webp" aria-label="פתיח RUMMIKUBE · BY ORIZIS TECHNOLOGY"></video>
+  <div class="oi-controls"><button type="button" data-intro-sound aria-pressed="false">הפעל צליל</button><button type="button" data-intro-skip>דלג על הפתיח</button></div>
+  <script>
+    (function () {
+      var el=document.getElementById('orizis-intro'), video=el.querySelector('video'), sound=el.querySelector('[data-intro-sound]');
+      var navigation=performance.getEntriesByType('navigation')[0];
+      if(navigation?.type!=='reload' && document.referrer && new URL(document.referrer).origin===location.origin){
+        el.remove();return;
+      }
+      var done=false, timer;
+      function key(e){if(e.key==='Escape')out();}
+      function out(){
+        if(done)return;done=true;clearTimeout(timer);video.pause();
+        document.removeEventListener('keydown',key);el.classList.add('oi-out');
+        setTimeout(function(){el.remove();},260);
+      }
+      el.querySelector('[data-intro-skip]').addEventListener('click',out);
+      document.addEventListener('keydown',key);
+      sound.addEventListener('click',function(){video.muted=!video.muted;sound.textContent=video.muted?'הפעל צליל':'השתק צליל';sound.setAttribute('aria-pressed',String(!video.muted));});
+      video.addEventListener('ended',out);
+      // Auth and initial data load in parallel with the launch artwork.
+      // A stalled or blocked video must still release the entrance.
+      var reduced=window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var desktop=window.matchMedia('(orientation: landscape)').matches;
+      if(desktop)video.poster='assets/video/rummikube-launch-wide.webp';
+      if(reduced){sound.hidden=true;timer=setTimeout(out,700);return;}
+      timer=setTimeout(out,6500);
+      if(desktop)video.src='assets/video/rummikube-launch-wide.mp4';else video.src='assets/video/rummikube-launch-portrait.mp4';
+      video.muted=true;
+      function posterOnly(){if(done)return;sound.hidden=true;clearTimeout(timer);timer=setTimeout(out,700);}
+      video.addEventListener('error',posterOnly);
+      var play=video.play();if(play && play.catch)play.catch(posterOnly);
+    })();
+  </script>
+</div>
+    <div id="rk-initial" class="rk-connection rk-ui" dir="ltr" role="status"><div class="rk-brand"><img src="assets/design/screens/brand.webp" alt="" width="160" height="160"><strong>RUMMIKUBE</strong></div><p dir="ltr" class="rk-byline">BY ORIZIS TECHNOLOGY</p></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v210';
+        window.__APP_VER = 'v211';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3763,7 +3808,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="h-full w-full flex flex-col relative overflow-hidden">
                     {effUser && activeClub && effUser.status === 'approved' && !['auth','pending','clubs'].includes(currentView) && <header className="rk-lobby-nav" dir="rtl">
                         <button className="rk-lobby-link" type="button" onClick={returnToLobby}><span aria-hidden="true">→</span> חזרה ללובי</button>
-                    {!inTable && <details className="rk-app-menu" key={currentView}><summary aria-label="תפריט המועדון">☰ <span>תפריט המועדון</span></summary>
+                    {!inTable && <details className="rk-app-menu" key={currentView}><summary aria-label="תפריט השחקן">☰ <span>תפריט השחקן</span></summary>
                         <nav onClick={e=>{if(e.target.closest('button,[title],.cursor-pointer'))e.currentTarget.parentElement.open=false;}} className="bg-slate-900/80 backdrop-blur-xl px-3 sm:px-4 py-3 z-40 shrink-0 border-b border-white/5 shadow-xl flex flex-wrap gap-y-2 justify-between items-center">
                             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
                                 {!NO_CLUBS && <button onClick={leaveToClubs} title="החלף קלאב" className="w-10 h-10 rounded-xl bg-slate-800/80 text-emerald-400 border border-emerald-500/30 hover:text-white hover:bg-emerald-700 transition-colors flex items-center justify-center">
@@ -3802,6 +3847,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <div className="flex flex-col items-end cursor-pointer shrink-0 pr-0.5" onClick={() => changeView('lobby')}>
                                 <h1 className="logo-shine text-lg sm:text-xl font-black tracking-wide sm:tracking-wider text-transparent bg-clip-text bg-gradient-to-l from-emerald-400 via-teal-300 to-emerald-400 leading-tight">RUMMIKUBE</h1>
                                 <p className="text-[10px] text-emerald-400/90 font-black tracking-widest leading-none">🏛️ {clubSettings?.name || activeClub.name} <span className="text-slate-600">· {APP_VER.toUpperCase()}</span></p>
+                            </div>
+                            <div className="rk-menu-lessons">
+                                <a href="?lesson=closed">הדרכת רמי סגור</a>
+                                <a href="?lesson=open">הדרכת רמיקוב פתוח</a>
                             </div>
                         </nav></details>}
                     </header>}
@@ -3923,7 +3972,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 </div>
             </section>;
         }
-        function RackConnect(){return <div className="rk-connection rk-ui" role="status" dir="ltr"><RackBrand/><p>מתחברים למשחק…</p></div>;}
+        function RackConnect(){return <div className="rk-connection rk-ui" role="status" dir="ltr"><RackBrand/><p dir="ltr" className="rk-byline">BY ORIZIS TECHNOLOGY</p></div>;}
         function RackSignIn({onGoogle,onCode,busy,children}){
             return <section className="rk-auth auth-card rk-ui" dir="rtl">
                 <div className="rk-auth-brand"><RackBrand inline/><img className="rk-auth-photo" src="assets/design/rami-intro.webp" alt="" width="480" height="480"/></div>
@@ -4144,11 +4193,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <div className="salon-bank"><RackCoins/><div><small>ארנק צ׳יפים</small><strong>{rackAmount(user.balance)}</strong></div></div></header>
                 <div className="salon-title"><RackBrand inline/><h2>בחירת משחק</h2></div>
                 {mine && <button className="rk-btn rk-cyan rk-wide" onClick={()=>onResume(mine)}>חזרה לשולחן שלי <i aria-hidden="true" className="fa-solid fa-arrow-left"/></button>}
-                <div className="salon-doors">{[['rami','רמי סגור','rami'],['rummikub','רמיקוב פתוח','rummikub'],['open','הדרכת רמיקוב','learn'],['closed','הדרכת רמי סגור','closed-learn']].map(([id,label,skin])=>
-                    <button key={id} className={'salon-door door-'+skin} onClick={()=>['open','closed'].includes(id)?setLesson(id):onGame(id)} aria-label={label}>
-                        {(id==='open'||id==='closed')&&<img alt="" className="door-tutor" src={'assets/avatars/'+(id==='open'?'av-west-woman':'av-graduation-student')+'.webp'}/>}
-                        <span aria-hidden="true" className="door-art">{(id==='rami'?[7,7,7]:id==='rummikub'?[7,8,9]:id==='open'?[10,10,10]:[11,12,13]).map((n,i)=><i key={i}>{n}</i>)}</span>
-                        <span className="door-label">{label}</span><span className="door-action">{id==='open'||id==='closed'?'התחלת שיעור':'בחירת שולחן'} <i aria-hidden="true">←</i></span></button>)}</div>
+                <div className="salon-doors">{[['rami','רמי סגור'],['rummikub','רמיקוב פתוח']].map(([id,label])=>
+                    <button key={id} type="button" className={'salon-door door-'+id} onClick={()=>onGame(id)} aria-label={label}>
+                        <span aria-hidden="true" className="door-art">{(id==='rami'?[7,7,7]:[7,8,9]).map((n,i)=><i key={i}>{n}</i>)}</span>
+                        <span className="door-label">{label}</span><span className="door-action">בחירת שולחן <i aria-hidden="true">←</i></span></button>)}</div>
                 <dl className="rk-facts">{[['tables','שולחנות פנויים',tables.length],['seats','מקומות תפוסים',seats],['player-id','מזהה שחקן',user.playerId || '—']].map(([symbol,label,value])=><div key={label} className="rk-surface"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
                 {children}<AccountDeletionRequest/>
             </section>;
