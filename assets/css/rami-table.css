@@ -207,16 +207,26 @@ html[data-rk-sideways] .rk-rotate picture {display:none}
 /* Size the open table against its own displayed dimensions, including rotated
    WebViews and embedded tables. Reserve the shared field before sizing the rack. */
 .rummikub-game { container:rk-open / size; }
+/* Size each drop target and stone from the same measurement. Extra wood
+   remains at the edge of the hand and explicit empty slots stay draggable. */
+.rummikub-game .rk-rack-space {container-type:size;}
 .rummikub-game .rack-grid {
-    display:grid; grid-template-columns:repeat(14,minmax(0,1fr));
-    grid-auto-rows:calc((100% - 3px) / 2); align-content:start; gap:3px;
+    --cols:14; --rows:2; --joint:1px;
+    --row-height:calc((100cqh + var(--joint)) / var(--rows) - var(--joint));
+    --stone-width:min(calc((100cqw + var(--joint)) / var(--cols) - var(--joint)),calc(var(--row-height) * .9));
+    display:grid;grid-template-columns:repeat(var(--cols),var(--stone-width));
+    grid-auto-rows:var(--row-height);gap:var(--joint);align-content:start;justify-content:center;
 }
-.rummikub-game .rack-slot { width:100%; height:100%; aspect-ratio:auto; }
-.rummikub-game .rack-slot .rummy-tile {
-    width:min(100cqw,90cqh); height:100%; font-size:min(64cqh,70cqw);
+.rummikub-game .rack-slot {width:100%;height:100%;aspect-ratio:auto;}
+.rummikub-game .rack-slot .rummy-tile {width:100%;height:100%;font-size:min(64cqh,70cqw);}
+.closed-shelf-track {min-width:0;min-height:0;container-type:size;display:flex;justify-content:center;}
+.closed-shelf-track .closed-shelf-row {
+    width:min(100%,calc((100cqh - var(--shelf-lip)) * .86 * var(--cols)));
+    height:100%;
 }
+.closed-shelf-track .closed-slot button {width:calc(100% - 1px);}
 @container rk-open (max-width:620px) and (orientation:portrait) {
-    .rummikub-game .rack-grid { grid-template-columns:repeat(10,minmax(0,1fr));grid-auto-rows:calc((100% - 6px) / 3); }
+    .rummikub-game .rack-grid {--cols:10;--rows:3;}
 }
 @container rk-open (max-height:530px) and (orientation:landscape) {
     .rummikub-game .game-sound-controls {min-height:30px;padding-block:0;gap:4px;}
@@ -233,4 +243,16 @@ html[data-rk-sideways] .rk-rotate picture {display:none}
     .rummikub-game .tile-action-bar {min-height:38px;padding:2px 8px;gap:5px;}
     .rummikub-game .tile-action-bar .tile-control {min-height:34px;padding:3px 8px;}
     .rummikub-game .tile-action-bar :is(.tile-self-pod img,.tile-turn-clock) {width:32px;height:32px;min-width:32px;}
+}
+
+/* A sliver between recognized runs and sets without consuming a playable slot. */
+.rummikub-game .rack-slot[data-rack-break] {padding-inline-start:clamp(3px,.5vw,7px);}
+.closed-shelf-track .closed-slot button[data-meld-start] {width:calc(100% - 5px);margin-left:4px;border:0;padding:0;}
+.rk-drawn-label {
+    pointer-events:none;position:absolute;bottom:1px;left:50%;transform:translateX(-50%);
+    padding:0 2px;border-radius:2px;background:#094d47;color:#fff;
+    font:700 clamp(7px,15cqh,13px)/1.05 Heebo,system-ui,sans-serif;letter-spacing:0;text-shadow:none;
+}
+.rummikub-game .rack-slot [data-drawn],.closed-rack .closed-slot [data-drawn] {
+    position:relative;outline:2px solid #2bd5cb;outline-offset:-2px;border-radius:4px;
 }

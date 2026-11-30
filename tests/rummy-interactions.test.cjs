@@ -24,6 +24,7 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
     setSettleGid:()=>{}, flashError:m=>errors.push(m), showToast:()=>{}, playSnd:name=>cues.push(name), navigator:{},
     setTimeout:()=>1, clearTimeout:()=>{},
     requestAnimationFrame:f=>{frames.set(++frameId,f); return frameId;}, cancelAnimationFrame:id=>frames.delete(id),
+    validateGroup:vm.runInNewContext(html.slice(html.indexOf('const validateGroup = (group)'),html.indexOf('const groupPoints = (tiles)'))+';validateGroup'),
     mapInsertAfterSelf:v=>v, boardInsertBeforeId:()=>null, autoSortRun:v=>v,
     newBoardGroup:tiles=>({id:'new-group',tiles}), spliceBefore:(b,_,g)=>b.push(g),
     window:{addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:n=>listeners.delete(n)},
@@ -124,4 +125,65 @@ test('repositioning a middle stone in the same meld preserves its identity and o
   await g.emit('pointerup',{clientX:158,clientY:20});
   assert.equal(g.ctx.board.length,1);
   assert.deepEqual(Array.from(g.ctx.board[0].tiles,t=>t.id),['red','orange','black','blue']);
+});
+
+test('dropping on three elevens keeps an incompatible stone beside them',async()=>{
+  const set = ['red','blue','black'].map(color=>({id:color+'11',val:11,color}));
+  for (const [val,color,opened,joins] of [[4,'orange',true,false],[11,'orange',true,true],[11,'red',true,false],[11,'orange',false,false]]) {
+    const incoming={id:'incoming',val,color};
+    const g=gesture({rack:[incoming],board:[{id:'elevens',tiles:set}],target:'board-group-elevens'});
+    g.ctx.hasDropped=opened;g.ctx.startIdsSet.add('elevens');
+    const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+    const zone={getAttribute:()=> 'board-group-elevens',getBoundingClientRect:()=>rect(20,15,128,50),
+      querySelectorAll:()=>set.map((_,i)=>({getBoundingClientRect:()=>rect(24+i*40,18,40,44)}))};
+    g.ctx.document.elementFromPoint=()=>({closest:()=>zone});
+    g.ctx.document.getElementById=id=>id==='felt-board'?{getBoundingClientRect:()=>rect(0,0,640,220)}:null;
+    await g.emit('pointerup',{clientX:45,clientY:35});
+    assert.equal(g.ctx.board[0].id,'elevens');
+    assert.equal(g.ctx.board.length,joins?1:2);
+    assert.equal(g.ctx.board[0].tiles.length,joins?4:3);
+    assert.equal(g.ctx.validateGroup(g.ctx.board[0].tiles),true);
+    if (!joins) {
+      assert.deepEqual(Array.from(g.ctx.board[0].tiles,t=>t.id),set.map(t=>t.id));
+      assert.deepEqual(Array.from(g.ctx.board[1].tiles,t=>t.id),['incoming']);
+      assert.ok(g.ctx.board[1].placement.x>g.ctx.board[0].placement.x);
+    }
+    assert.equal(g.ctx.rack[0],null);
+  }
+});
+function extract(from,to) { return html.slice(html.indexOf(from),html.indexOf(to,html.indexOf(from))); }
+test('two consecutive missed turns shorten only that seat and a manual move restores its clock',()=>{
+  const duration=vm.runInNewContext(extract('function openTurnSeconds(', 'function RummyTable(')+';openTurnSeconds',{TURN_SECONDS:60});
+  const table={currentTurn:'a',turnSeconds:45,players:{a:{missed:1},b:{missed:2}}};
+  assert.equal(duration(table),45);table.currentTurn='b';assert.equal(duration(table),10);
+  table.players.b.missed=0;assert.equal(duration(table),45);assert.equal(duration(table,2),10);
+});
+test('settlement accepts the entire winning rack on the board once and rejects missing, substituted or duplicate stones',()=>{
+  const same=vm.runInNewContext(extract('function sameWinningInventory(', 'function openTurnSeconds(')+';sameWinningInventory');
+  const rack=[tile('a'),tile('b')], table=[tile('c')];
+  assert.ok(same([...rack,...table],[...table,...rack]));
+  assert.ok(!same([...rack,...table],[...rack,rack[0]]));
+  assert.ok(!same([...rack,...table],[...rack,{...table[0],color:'blue'}]));
+  assert.ok(!same([...rack,...table],table));
+});
+test('expiry commits a legal drop exactly once and draws one penalty on an untouched or invalid turn',async()=>{
+  for(const mode of ['legal','untouched','illegal']) {
+    const calls=[], original=[tile('a'),tile('b'),tile('c'),tile('d')], end={};
+    const ctx={tableDocId:'t',tableState:{phase:'playing',currentTurn:'me',turnStartedAt:22},user:{uid:'me'},handPending:false,
+      rack:mode==='untouched'?original:[original[3]],isBoardValid:mode!=='illegal',board:mode==='untouched'?[]:[{id:'g',tiles:original.slice(0,3)}],hasDropped:true,
+      startTurnBoard:[],startTurnRackCount:4,startTurnRack:original,submittedTurn:{current:null},turnActedRef:{current:null},timeoutAction:end,
+      submitBoard:async()=>calls.push('move'),drawAndPass:async penalty=>calls.push(penalty?'penalty':'draw'),React:{useLayoutEffect:fn=>fn()},flashError:()=>{},showToast:()=>{}};
+    vm.runInNewContext(extract('const moveError = () => {','const submitBoard = async')+
+      extract('const submitOnce = async action','const handleNewRound = async')+';this.finish=handleEndTurn;',ctx);
+    await Promise.all([end.current(),end.current(),ctx.finish()]);
+    assert.deepEqual(calls,[mode==='legal'?'move':'penalty']);
+  }
+});
+test('club player directory pins the signed-in membership while keeping agent, search and role filters',()=>{
+  const self={uid:'self',username:'YONYON',status:'approved',role:'manager'};
+  const usersList=[{uid:'client',agentUid:'self',status:'approved'},{uid:'other',status:'approved'},self,{uid:'system',isBot:true,status:'approved'},{uid:'await',status:'pending'}];
+  const source=extract('const players = usersList.filter','// זיהוי כפילויות לפי טלפון');
+  const roster=(canUseCashier,search='',memFilter='all')=>Array.from(vm.runInNewContext(source+';players',{usersList,user:{uid:'self'},canUseCashier,memFilter,search,ROLES:{MANAGER:'manager',AGENT:'agent'}}),p=>p.uid);
+  assert.deepEqual(roster(true),['self','client','other']);assert.deepEqual(roster(false),['self','client']);
+  assert.deepEqual(roster(true,'yonyon'),['self']);assert.deepEqual(roster(true,'','managers'),['self']);
 });
