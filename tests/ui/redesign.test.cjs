@@ -61,12 +61,26 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         }
         const end=position(script.length);
         if(closed){assert.equal(end.rack.join(''),'jkldefghiyzmon');assert.equal(end.groups.out.join(''),'c');}
-        else {assert.equal(end.rack.length,0);assert.equal(end.groups.bridge.join(''),'psr');assert.equal(end.groups.blue.join(''),'defq');}
+        else {assert.equal(end.rack.length,0);assert.equal(end.groups.bridge.join(''),'priw');assert.equal(end.groups.anchor.join(''),'gsh');assert.equal(end.groups.free.join(''),'jkql');}
         await render(h(w.screens.GuidedTable,{key:String(closed),mode:closed?'closed':'open',onExit:noop}));
         const step=w.document.querySelector('.lesson-line span');
         await click(w.document.querySelector('.rk-lesson-stone'));assert.equal(step.textContent,'1 / '+script.length);
-        await click(w.document.querySelector('.rk-school footer button:enabled'));assert.equal(step.textContent,'2 / '+script.length);
+        if(!closed)await React.act(async()=>new Promise(resolve=>setTimeout(resolve,1500)));
+        else await click(w.document.querySelector('.rk-school footer button:enabled'));
+        assert.equal(step.textContent,'2 / '+script.length);
+        if(closed){await click(w.document.querySelector('.lesson-stock'));assert.equal(step.textContent,'3 / '+script.length);}
+        else {
+            await click(w.document.querySelector('.rk-school footer button:enabled'));
+            assert.equal(w.document.querySelectorAll('.lesson-preview i').length,3);
+            await click(w.document.querySelector('.lesson-target-btn'));assert.equal(step.textContent,'3 / '+script.length);
+            await click(w.document.querySelector('.can-pick'));
+            await click(w.document.querySelector('.lesson-surface'));assert.equal(step.textContent,'4 / '+script.length);
+        }
     }
+    await render(null);
+    await render(h(Lobby,{user:{...me,uid:'first-visit',stats:{gamesPlayed:0}}}));
+    assert.ok(w.document.querySelector('.rk-school'),'first visit can have no joinedAt');
+    await click(btn('דלג ללובי'));assert.equal(w.document.querySelectorAll('.salon-door').length,4);
     assert.equal(w.screens.canOpenManagement(me),false);
     for(const [role,god,expectsNew] of [['manager',false,true],['super_admin',false,true],['player',true,false]]){
         await render(null);
