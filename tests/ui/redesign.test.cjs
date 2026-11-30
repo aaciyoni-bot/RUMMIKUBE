@@ -80,7 +80,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(null);
     await render(h(Lobby,{user:{...me,uid:'first-visit',stats:{gamesPlayed:0}}}));
     assert.ok(w.document.querySelector('.rk-school'),'first visit can have no joinedAt');
-    await click(btn('דלג ללובי'));assert.equal(w.document.querySelectorAll('.salon-door').length,4);
+    await click(btn('דלג ללובי'));assert.deepEqual([...w.document.querySelectorAll('.salon-door')].map(b=>b.getAttribute('aria-label')),['רמי סגור','רמיקוב פתוח']);
     assert.equal(w.screens.canOpenManagement(me),false);
     for(const [role,god,expectsNew] of [['manager',false,true],['super_admin',false,true],['player',true,false]]){
         await render(null);
