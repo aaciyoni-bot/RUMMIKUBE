@@ -1005,7 +1005,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=204">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=205">
 <script src="assets/js/table-orientation.js?v=198"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
@@ -1013,7 +1013,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v204';
+        window.__APP_VER = 'v205';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1697,6 +1697,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <!-- RUMMY-SOLVER-END -->
 
     <script src="assets/js/game-audio.js?v=204"></script>
+    <script src="assets/js/stone-motion.js?v=205"></script>
     <script src="assets/js/meld-layout.js?v=5"></script>
     <script src="assets/js/club-ui.js?v=1"></script>
     <script src="assets/js/rami-worker.js?v=1"></script>
@@ -9130,7 +9131,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <img src={avatar} alt="" draggable="false" />
                 </span>
                 <span className="closed-nameplate"><strong dir="auto">{name}</strong><small dir="rtl">{count} אבנים</small></span>
-                {active && <span className="closed-clock">{remaining}</span>}
+                {active && <span className="closed-clock" dir="ltr">{remaining}</span>}
             </Tag>;
         }
 
@@ -9141,7 +9142,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 </button>
                 <span className="closed-pool-divider" aria-hidden="true" />
                 <button className="closed-discard" type="button" disabled={!canDraw || !discard} onClick={()=>onDraw(false)} aria-label="משוך מהזריקה האחרונה">
-                    {discard ? <span className="closed-discard-face" key={discard.id}><RamiTile tile={discard} board /></span> : <span className="closed-empty-discard" />}
+                    {discard ? <span className="closed-discard-face" data-discard-id={discard.id} key={discard.id}><RamiTile tile={discard} board /></span> : <span className="closed-empty-discard" />}
                     <small>זריקה אחרונה</small>
                 </button>
             </div>;
@@ -9165,7 +9166,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 ? window.MeldLayout.insertOnShelf(slots, g.from, to.slot, columns, to.edge === 'right')
                 : window.MeldLayout.moveOnShelves(slots, g.from, g.count, to.slot, columns);
             const drag = gesture.current;
-            const preview = target && drag?.moved ? project(drag,target) : null;
+            const preview = target && !target.pile && drag?.moved ? project(drag,target) : null;
             const clear = () => {
                 const g = gesture.current;
                 if (g) {
@@ -9196,10 +9197,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 },300);
             };
             const dropAt = (e,g) => {
+                const {x,y} = window.RKTable.point(e.clientX,e.clientY);
+                if (canDiscard && g.count === 1) {
+                    const pile = rack.current.closest('.closed-stage')?.querySelector('.closed-discard');
+                    const rect = pile && window.RKTable.rect(pile.getBoundingClientRect());
+                    if (rect?.width && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return {pile:true};
+                }
                 const rows = rack.current.querySelectorAll('.closed-shelf-row');
                 for (let i=0; i<rows.length; i++) {
                     const rect = window.RKTable.rect(rows[i].getBoundingClientRect());
-                    const {x,y} = window.RKTable.point(e.clientX,e.clientY);
                     if (rect.width<=0 || x<rect.left || x>rect.right || y<rect.top || y>rect.bottom) continue;
                     const position = (x-rect.left) / rect.width * columns;
                     const fingerColumn = Math.min(columns-1, Math.floor(position));
@@ -9226,7 +9232,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 }
                 g.lifted.forEach(el=>{el.style.transform='translate3d('+dx+'px,'+dy+'px,0)';});
                 const next = dropAt(e,g);
-                setTarget(prev => prev?.slot === next?.slot && prev?.edge === next?.edge ? prev : next);
+                setTarget(prev => prev?.slot === next?.slot && prev?.edge === next?.edge && prev?.pile === next?.pile ? prev : next);
             };
             const finish = e => {
                 const g=gesture.current;
@@ -9234,7 +9240,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const moved=g.moved || Math.hypot(e.clientX-g.x,e.clientY-g.y)>=5;
                 const to=moved ? dropAt(e,g) : null;
                 clear();
-                if (to!==null) {
+                if (to?.pile) {
+                    onDiscard(slots[g.index],true);
+                } else if (to!==null) {
                     const after = project(g,to);
                     if (after.some((id,i) => id !== slots[i])) {
                         onArrange(after);
@@ -9243,7 +9251,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } else if (!moved && !g.held && canDiscard) onDiscard(slots[g.index]);
             };
             const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns};
-            return <div className="closed-rack" data-preview={preview ? true : undefined} data-dealing={dealing || undefined} ref={rack} style={{'--cols':columns,'--shelves':lines}} aria-label="המדפים שלי">
+            return <div className="closed-rack" data-drop-on-pile={target?.pile || undefined} data-preview={preview ? true : undefined} data-dealing={dealing || undefined} ref={rack} style={{'--cols':columns,'--shelves':lines}} aria-label="המדפים שלי">
                 {Array.from({length:lines},(_,row)=><div key={row} className="closed-shelf-row" dir="ltr">
                     {Array.from({length:columns},(_,column)=>{
                         const index=row*columns+column, id=slots[index], tile=tiles[id];
@@ -9343,6 +9351,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // מתעדכנת מיד מקומית, והשרת מאשר ברקע. כשהמצב האמיתי מגיע (או אם הפעולה נכשלת)
             // השכבה המקומית מתנקה. זו תצוגה בלבד — השרת נשאר מקור-האמת (אין סיכון-כסף).
             const [optim, setOptim] = useState(null);
+            const tableSurface = useRef(null);
+            const stoneMotion = useRef(null);
+            React.useLayoutEffect(() => {
+                if (tableSurface.current && !stoneMotion.current)
+                    stoneMotion.current = window.RKStoneMotion?.(tableSurface.current);
+                stoneMotion.current?.settle(tableSurface.current);
+                if (!tableSurface.current) stoneMotion.current = null;
+            });
             const myHandCountLive = srvAuth ? (privHand ? privHand.length : (Number(meP && meP.handCount) || 0)) : ((meP && meP.cards) || []).length;
             const liveSig = t ? `${t.turnStartedAt}|${t.currentTurn}|${t.phase}|${t.drawnThisTurn}|${myHandCountLive}` : '';
             const audioStateRef = useRef(null);
@@ -9563,6 +9579,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
             // פריסה משותפת: כל מלד כבלוק רצוף מופרד ברווח-תא (כמו ברמיקוב), אבנים בודדות אחריו.
             const placeLayout = blocks => {
+                stoneMotion.current?.prepare('arrange');
                 const slots = window.MeldLayout.packShelves(blocks,BOARD_COLS,BOARD_N + RACK_N);
                 const previous = [...boardSlots,...rackSlots];
                 if (slots.some((id,i) => id !== previous[i])) playSnd('placeGroup');
@@ -9577,6 +9594,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     .sort((a, b) => (COLOR_ORDER.indexOf(a.color)) - (COLOR_ORDER.indexOf(b.color)) || tileValR(a) - tileValR(b)).map(x => x.id);
                 const blocks = meldIds.map(ids => ({ids}));
                 if (loose.length) blocks.push({ids:loose, keep:false, nextShelf:true});
+                placeLayout(blocks);
+            };
+            const compactHand = () => {
+                const {groups} = window.MeldLayout.recognize([...boardSlots,...rackSlots],BOARD_COLS,tileById,validateGroup);
+                const blocks = [];
+                for (const group of groups) {
+                    const tail = blocks[blocks.length - 1];
+                    if (!group.valid && tail?.keep === false) tail.ids.push(...group.ids);
+                    else blocks.push({ids:[...group.ids], keep:group.valid});
+                }
                 placeLayout(blocks);
             };
             // מיון ידני כמו ברמיקוב: מסדר את *כל* האבנים (לוח+מגש) לפי הקריטריון,
@@ -9648,6 +9675,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
 
             const doDraw = (fromDeck) => {
+                if (!myTurn || t.turnPhase !== 'draw' || optim || (actingRef.current && Date.now() - actingRef.current < 3500)) return;
+                stoneMotion.current?.prepare(fromDeck ? 'stock' : 'pile');
                 haptic(12);
                 if (srvAuth) {
                     if (!myTurn || (t && t.turnPhase !== 'draw') || optim) return;
@@ -9656,7 +9685,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     // מראש (רק השרת יודע), אז מחכים לתשובה — זה ה"מה משכתי" הטבעי.
                     if (!fromDeck) { const td = (t.discard || [])[(t.discard || []).length - 1]; if (td) setOptim({ addTile: td, popDiscard: true }); }
                     return callFn('ramiDrawSrv', { tableId: t.id, source: fromDeck ? 'deck' : 'discard' })
-                        .catch(e => { setOptim(null); showToast(fnErr(e), 'error'); })
+                        .catch(e => { stoneMotion.current?.cancel(); setOptim(null); showToast(fnErr(e), 'error'); })
                         .finally(() => { if (actingRef.current === myLock) actingRef.current = null; });
                 }
                 return applyTx(cur => {
@@ -9675,7 +9704,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return upd;
             }); };
 
-            const doDiscard = (tileId) => {
+            const doDiscard = (tileId, draggedToPile = false) => {
+                if (!myTurn || t.turnPhase !== 'discard' || optim || (actingRef.current && Date.now() - actingRef.current < 3500)) return;
+                if (draggedToPile) stoneMotion.current?.cancel();
+                else stoneMotion.current?.prepare('discard', tileId);
                 if (srvAuth) {
                     if (!myTurn || (t && t.turnPhase !== 'discard') || optim) return;
                     const tile = myHand.find(x => x && x.id === tileId);
@@ -9683,7 +9715,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     // תצוגה מיָדִית: האבן עוזבת את היד ונוחתת על ערמת-ההשלכה מיד; השרת מאשר ברקע.
                     if (tile) setOptim({ removeId: tileId, addToDiscard: tile });
                     return callFn('ramiDiscardSrv', { tableId: t.id, tileId })
-                        .catch(e => { setOptim(null); showToast(fnErr(e), 'error'); })
+                        .catch(e => { stoneMotion.current?.cancel(); setOptim(null); showToast(fnErr(e), 'error'); })
                         .finally(() => { if (actingRef.current === myLock) actingRef.current = null; });
                 }
                 return applyTx(cur => {
@@ -10367,7 +10399,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     const wp = bestPartition(winCards); const melds = wp.melds || [];
                                     return (<div className="mb-4">
                                         <div className="text-[11px] font-black text-slate-400 mb-1.5">🔍 היד הזוכה של {lr.winnerName}:</div>
-                                        <div className="flex flex-col gap-1.5">{melds.map((m, i) => <div key={i} className="flex flex-wrap gap-1 justify-center bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-1.5">{m.map(tile => <RamiTile key={tile.id} tile={tile} />)}</div>)}</div>
+                                        <div className="flex flex-col gap-1.5">{melds.map((m, i) => <div key={i} className="rk-revealed-meld" style={{'--reveal-delay':Math.min(i,5)*70+'ms'}} dir="ltr">{orderMeld(m).map(tile => <RamiTile key={tile.id} tile={tile} />)}</div>)}</div>
                                     </div>);
                                 })()}
                                 <button onClick={leaveTable} className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-3 rounded-2xl font-black border border-white/10">{meOut ? 'ללובי ←' : 'פרוש מהטורניר (הדחה) ←'}</button>
@@ -10382,9 +10414,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const cards = (winner?.cards || []).filter(Boolean);
                 const melds = t.lastResults?.winningMelds || (cards.length ? bestPartition(cards).melds : []);
                 return <TileResults table={t} uid={user.uid} onLeave={onLeave} showToast={showToast}>
-                    {!!melds?.length && <div className="rami-rack-frame rounded-2xl p-3 mb-3">
+                    {!!melds?.length && <div className="rk-winning-rack rami-rack-frame rounded-2xl p-3 mb-3">
                         <div className="text-xs font-black text-center text-amber-950 mb-1">היד הזוכה</div>
-                        {melds.map((m,i)=><div key={i} className="flex gap-1 flex-wrap justify-center" dir="ltr">
+                        {melds.map((m,i)=><div key={i} className="rk-revealed-meld" style={{'--reveal-delay':Math.min(i,5)*70+'ms'}} dir="ltr">
                             {orderMeld(m).map(tile=><RamiTile key={tile.id} tile={tile} board sm />)}
                         </div>)}
                     </div>}
@@ -10401,7 +10433,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const turnName = t.players[t.currentTurn]?.username || '';
 
             // ── חלקים משותפים לשתי הפריסות (לרוחב / לאורך) ──
-            const oppCards = uids.filter(u => u !== user.uid).map(u => {
+            const mySeatIndex = uids.indexOf(user.uid);
+            const otherSeats = mySeatIndex < 0 ? uids : uids.slice(mySeatIndex + 1).concat(uids.slice(0,mySeatIndex));
+            const oppCards = otherSeats.map(u => {
                 const p = t.players[u]; const cnt = (srvAuth && !p.isBot) ? (Number(p.handCount) || 0) : (p.cards || []).filter(Boolean).length;
                 const info = lvlFor(u,p);
                 const detail = [info.tier.name, (p.threw || []).length ? 'זרק: ' + (p.threw || []).slice(-5).map(t=>t.val).join(', ') : ''].filter(Boolean).join(' · ');
@@ -10414,7 +10448,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const turnBannerEl = myTurn
                 ? <div role="status" className="rami-turn-status is-active">
                     {t.turnPhase === 'draw' && <span>▶ תורך! משוך אבן מהקופה או מהזריקה</span>}
-                    {t.turnPhase === 'discard' && !goOut && <span>▶ תורך! הקש על אבן ביד כדי לזרוק</span>}
+                    {t.turnPhase === 'discard' && !goOut && <span>▶ תורך! הקש על אבן או גרור אותה לערימת הזריקה</span>}
                     {goOut && <span>🎉 יש לך יד שלמה! לחץ "רד וגמור"</span>}
                 </div>
                 : <div role="status" className="rami-turn-status">ממתין לתור של {turnName}…</div>;
@@ -10475,7 +10509,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className={`tile-game absolute inset-0 flex flex-col rami-table-bg overflow-hidden ${isSeated ? 'rami-landscape closed-room' : ''}`} dir="rtl">
                     <GameSoundControls compact={isSeated} />
                     {isSeated ? (
-                        <div className="rami-approved-layout closed-layout">
+                        <div className="rami-approved-layout closed-layout" ref={tableSurface} data-turn-alert={turnAlert || undefined}>
                             <ClosedRamiFrame players={oppCards} pool={poolStrip} rack={
                                 <RamiShelfRack slots={[...boardSlots,...rackSlots]} columns={BOARD_COLS} tiles={tileById}
                                     flashId={flashId} dealing={!!dealStarted} canDiscard={myTurn && t.turnPhase==='discard'} onDiscard={doDiscard}
@@ -10489,6 +10523,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <button onClick={() => doDraw(true)} disabled={!myTurn || t.turnPhase !== 'draw'} className="tile-control tile-control-primary">משוך אבן</button>
                                 <button onClick={doGoOut} disabled={!goOut} className="tile-control tile-control-primary">רד וגמור</button>
                                 <details className="tile-more"><summary className="tile-control" aria-label="פעולות נוספות"><i className="fa-solid fa-ellipsis" /></summary><div className="tile-more-panel">
+                                <button type="button" className="tile-control" onClick={e=>{e.currentTarget.closest('details').open=false;compactHand();}}>צמצם רווחים במדפים</button>
                                 <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                                     {myTurn && myTbUses > 0 && myTb > 0 && <button onClick={activateTimeBank} className="tile-control">בנק זמן +{myTb}s</button>}
                                     {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
@@ -10512,14 +10547,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     )}
 
                     {/* התראת-תור בולטת (עובדת גם באייפון — ויזואלית) */}
-                    {turnAlert && ReactDOM.createPortal(
-                        <div key={t.turnStartedAt} className="rami-turn-pop" style={{ position: 'fixed', left: '50%', top: '30%', zIndex: 500, pointerEvents: 'none' }}>
-                            <div className="flex items-center gap-3 px-6 py-3 rounded-full" style={{ background: 'linear-gradient(135deg, rgba(5,95,70,0.94), rgba(16,185,129,0.94))', border: '2px solid rgba(167,243,208,0.7)', boxShadow: '0 12px 44px rgba(16,185,129,0.5), inset 0 1px 0 rgba(255,255,255,0.35)', WebkitBackdropFilter: 'blur(8px)', backdropFilter: 'blur(8px)' }}>
-                                <span className="rami-bell text-3xl">🔔</span>
-                                <span className="text-white font-black text-2xl tracking-wide" style={{ textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>תורך!</span>
-                            </div>
-                        </div>
-                    , document.body)}
+
 
                     {/* חגיגת עליית-רמה */}
                     <LevelUpCelebration info={levelUp} onClose={() => setLevelUp(null)} />
