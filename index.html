@@ -1035,7 +1035,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v217';
+        window.__APP_VER = 'v218';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -7788,56 +7788,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                מהלכי-הבוטים במשחק חי רצים אצל "המנהיג": השחקן-האנושי עם ה-uid הקטן ביותר
                בשולחן (או GOD/מוסיף-בוטים אם אין אנושי). כך גם אם הסופר-אדמין סוגר את
                הטאב, הבוטים ממשיכים לזוז ולא נתקע המשחק. הצטרפות-בוטים אוטומטית (בשלב
-               ההמתנה) עדיין דורשת הרשאת-כתיבה ל-bank (=כסף), ולכן רצה רק אצל GOD/מוסיף-בוטים. */
+               ההמתנה) מתוזמנת בשרת. */
             const rkSeatedHumans = tableState ? Object.keys(tableState.players || {}).filter(u => tableState.players[u] && !tableState.players[u].isBot).sort() : [];
             const rkCanBank = isGodUser(user);
             const rkIsBotDriver = !!(tableState && (user.uid === rkSeatedHumans[0] || (rkCanBank && rkSeatedHumans.length === 0)));
             useEffect(() => {
                 if (!rkIsBotDriver || !tableState || tableState.phase === 'showdown') return;
                 ensureBotBank(); // קופת הבוטים קיימת לפני שהם משחקים על כסף
-
-                if (tableState.phase === 'waiting') {
-                    if (!rkCanBank) return; // הצטרפות-בוט = כתיבת bank; מותר רק ל-GOD/מוסיף-בוטים
-                    const joinInterval = setInterval(async () => {
-                        try {
-                            const tblRef = window.fb.doc(window.fb.db, "tables", tableDocId);
-                            const tblSnap = await window.fb.getDoc(tblRef);
-                            if (!tblSnap.exists()) return;
-                            const t = tblSnap.data();
-                            const playersCount = Object.keys(t.players || {}).length;
-                            if (playersCount === 0 || playersCount >= t.maxPlayers || t.phase !== 'waiting') return;
-                            if (!botsAreActive()) return;
-
-                            // srvAuth: הצטרפות+חלוקה חייבות לעבור בשרת (rummyAddBot) כדי שהמגשים ילכו
-                            // ל-priv (פרטי). חלוקה מהלקוח הייתה כותבת מגשים למסמך הציבורי.
-                            if (srvAuth) {
-                                const res = await callFn('rummyAddBot', { tableId: tableDocId });
-                                if (res?.data?.becameFull) spawnTwinTable(t);
-                                return;
-                            }
-
-                            const botQ = window.fb.query(window.fb.collection(window.fb.db, "users"), window.fb.where("isBot", "==", true));
-                            const botSnaps = await window.fb.getDocs(botQ);
-                            if (botSnaps.empty) return;
-                            const bots = botSnaps.docs.map(d => ({id: d.id, ...d.data()}));
-                            const availableBots = bots.filter(b => !t.players[b.id]);
-                            if (availableBots.length === 0) return;
-
-                            const randomBot = availableBots[Math.floor(Math.random() * availableBots.length)];
-                            const buyIn = round2(Number(t.minBuyIn) || 0);
-                            const newPlayers = { ...t.players, [randomBot.id]: { username: randomBot.username, cards: [], hasDropped: false, stack: buyIn, isBot: true } };
-                            // bank הוא מקור-האמת לצ'יפים (נעול ללקוח; מוח-הבוטים רץ אצל GOD שמותר לו).
-                            const newBank = { ...(t.bank || {}), [randomBot.id]: buyIn };
-                            if (Object.keys(newPlayers).length === Number(t.maxPlayers)) {
-                                await window.fb.updateDoc(tblRef, { ...buildDeal(newPlayers), bank: newBank });
-                                spawnTwinTable(t); // התמלא בבוטים והמשחק התחיל - נפתח תאום ממתין חדש (עם dedup)
-                            } else {
-                                await window.fb.updateDoc(tblRef, { players: newPlayers, bank: newBank });
-                            }
-                        } catch(e) {}
-                    }, 3000);
-                    return () => clearInterval(joinInterval);
-                }
 
                 if (tableState.phase === 'playing') {
                     const currentUid = tableState.currentTurn;
