@@ -1,4 +1,4 @@
-import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {Capacitor, CapacitorHttp, registerPlugin} from '@capacitor/core';
 import {ScreenOrientation} from '@capacitor/screen-orientation';
 import {AppUpdate, AppUpdateAvailability} from '@capawesome/capacitor-app-update';
 
@@ -7,6 +7,10 @@ if (Capacitor.isNativePlatform()) {
     lock:orientation=>ScreenOrientation.lock({orientation}),
     unlock:()=>ScreenOrientation.unlock()
   }};
+  if (Capacitor.getPlatform()==='android') {
+    const google=registerPlugin('RackGoogle');
+    window.RKNative.googleSignIn=()=>google.signIn();
+  }
   let checking = false, offered = '', lastCheck = 0;
   async function check() {
     if (checking || window.__inLiveGame || document.hidden || Date.now()-lastCheck < 60000) return;

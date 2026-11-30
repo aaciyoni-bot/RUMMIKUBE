@@ -43,6 +43,10 @@ if(platform==='ios'){
   if (!buildConfig.includes('com.google.android.play:app-update:')) {
     await writeFile(gradle,buildConfig.replace('dependencies {','dependencies {\n    implementation "com.google.android.play:app-update:2.1.0"'));
   }
+  if (!(await readFile(gradle,'utf8')).includes('androidx.credentials:credentials:')) {
+    await replace(gradle,/dependencies \{/, 'dependencies {\n    implementation "androidx.credentials:credentials:1.5.0"\n    implementation "androidx.credentials:credentials-play-services-auth:1.5.0"\n    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"');
+  }
+  await cp('RackGoogle.java',app+'/src/main/java/com/orizis/rummikube/RackGoogle.java');
   await cp('MainActivity.java',app+'/src/main/java/com/orizis/rummikube/MainActivity.java');
   await replace(app+'/build.gradle',/versionCode \d+/,'versionCode '+buildNumber);
   await replace(app+'/build.gradle',/versionName "[\d.]+"/,'versionName "'+pkg.version+'"');

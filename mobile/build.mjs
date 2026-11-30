@@ -59,13 +59,6 @@ for(const page of ['index','backoffice']){
   const imports=module[1].replace(/https:\/\/www\.gstatic\.com\/firebasejs\/10\.12\.2\/firebase-([a-z]+)\.js/g,'firebase/$1');
   await build({stdin:{contents:imports,resolveDir:mobile,sourcefile:page+'-firebase.js'},bundle:true,minify:true,format:'esm',target:'es2022',outfile:join(vendor,page+'-firebase.js')});
   let ui=jsx[1];
-  if(page==='index'){
-    // Embedded Google web popups are unsupported. Direct users to the game's own account flow.
-    const marker='<button type="button" className="rk-btn rk-cyan" onClick={onGoogle}';
-    const start=ui.indexOf(marker),end=ui.indexOf('{onCode &&',start);
-    if(start<0 || end<0)throw new Error('Sign-in UI changed');
-    ui=ui.slice(0,start)+ui.slice(end);
-  }
   const result=await transform(ui,{loader:'jsx',minify:true,target:'es2020',legalComments:'inline'});
   await writeFile(join(vendor,page+'-app.js'),result.code);
   html=html.replace(module[0],()=>'<script type="module" src="vendor/'+page+'-firebase.js"></script>')

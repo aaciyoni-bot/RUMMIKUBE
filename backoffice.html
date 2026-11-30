@@ -32,7 +32,10 @@
 <link rel="stylesheet" href="backoffice.css?v=2"/>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=207">
-<style>.office-topbar .office-lobby-link{display:inline-flex;align-items:center;min-height:40px;padding:3px 12px;border:1px solid currentColor;border-radius:9px;font-weight:700;color:inherit;white-space:nowrap}</style></head>
+<style>.office-topbar .office-lobby-link{display:inline-flex;align-items:center;min-height:40px;padding:3px 12px;border:1px solid currentColor;border-radius:9px;font-weight:700;color:inherit;white-space:nowrap}</style><link rel="stylesheet" href="/assets/css/club-cashier.css?v=216">
+<script src="/assets/js/rk-xlsx.js?v=216"></script>
+<script src="/assets/js/club-report.js?v=216"></script>
+</head>
 <body>
 <div id="root"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-weight:700;font-family:'Rubik',system-ui,sans-serif">טוען…</div></div>
 
@@ -194,6 +197,7 @@ function App(){
   };
   if(!ready||authUser===undefined) return <Center><Spinner/> <span style={{marginRight:8}}>טוען…</span></Center>;
   if(!authUser) return <Login onLogin={login} err={err}/>;
+  if(new URLSearchParams(location.search).get('legacy')!=='1')return <window.RackOffice.Report key={authUser.uid} standalone/>;
   return <Board key={authUser.uid} authUser={authUser} onLogout={()=>window.fb.signOut(window.fb.auth)} />;
 }
 
@@ -246,7 +250,7 @@ function Board({authUser,onLogout}){
     if(!mems||!logs) return null;
     const inWk=(r)=>(r.at||0)>=from&&(r.at||0)<to;
     const byUid={};
-    logs.filter(inWk).forEach(l=>{ if(!l.uid) return; const b=byUid[l.uid]||(byUid[l.uid]={result:0,rake:0,n:0,rows:[]}); b.result=round2(b.result+(Number(l.profit)||0)); b.rake=round2(b.rake+(Number(l.rake)||0)); if(l.game&&l.game!=='adjust'&&l.game!=='test_credit')b.n++; b.rows.push(l); });
+    logs.filter(l=>inWk(l)&&!['cashier','test_credit'].includes(l.game)).forEach(l=>{ if(!l.uid) return; const b=byUid[l.uid]||(byUid[l.uid]={result:0,rake:0,n:0,rows:[]}); b.result=round2(b.result+(Number(l.profit)||0)); b.rake=round2(b.rake+(Number(l.rake)||0)); if(l.game&&l.game!=='adjust'&&l.game!=='test_credit')b.n++; b.rows.push(l); });
     const real = mems.filter(m=>!m.isBot && m.uid!=='bot_bank' && m.status==='approved');
     const nameOf=(uid)=>(real.find(m=>m.uid===uid)||{}).username||'—';
     let scope = real;

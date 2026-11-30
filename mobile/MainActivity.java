@@ -15,6 +15,12 @@ public class MainActivity extends BridgeActivity {
         registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {});
 
     @Override
+    public void onCreate(android.os.Bundle state) {
+        registerPlugin(RackGoogle.class);
+        super.onCreate(state);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         AppUpdateManager manager = AppUpdateManagerFactory.create(this);
