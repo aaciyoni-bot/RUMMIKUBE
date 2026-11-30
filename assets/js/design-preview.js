@@ -1,14 +1,8 @@
-// Keep the selected appearance across the game, account screens and club reports.
+// Archived appearance remains reachable by an explicit link. Ordinary visits,
+// invitations and automatic update URLs all open the current edition.
 (function () {
-  const query = new URLSearchParams(location.search).get('design');
-  let preview = query === '206';
-  try {
-    if (query === '206') sessionStorage.setItem('rk-design', '206');
-    else if (query === 'classic') sessionStorage.removeItem('rk-design');
-    preview = sessionStorage.getItem('rk-design') === '206';
-  } catch (_) {}
-  if (preview) {
-    document.documentElement.dataset.rkDesign = '206';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#123b35');
-  }
+    if (new URLSearchParams(location.search).get('design') === 'classic') {
+        delete document.documentElement.dataset.rkDesign;
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#05070f');
+    }
 })();
