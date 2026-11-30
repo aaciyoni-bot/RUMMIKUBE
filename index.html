@@ -1013,7 +1013,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="assets/css/club-ui.css?v=2">
 <link rel="stylesheet" href="assets/css/club-screens.css?v=202">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
-<link rel="stylesheet" href="assets/css/rami-table.css?v=219">
+<link rel="stylesheet" href="assets/css/rami-table.css?v=222">
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
@@ -1035,7 +1035,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v221';
+        window.__APP_VER = 'v222';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2231,6 +2231,21 @@ function closedWeekEntry(weeks, start) {
         });
         // חלוקת סבב רמי בצד-הלקוח (רק GOD מפעיל, כשהשולחן מתמלא בבוטים) — זהה לשרת.
         // freshMult נשמר בין חלוקות של אותה יד (פריש מחלק-מחדש ומכפיל); mult פרמטר.
+        function recentRamiThrows(table) {
+          const active = Object.values(table.players || {}).find(player =>
+            player?.recentThrows?.turn === table.turnStartedAt && Array.isArray(player?.recentThrows?.tiles));
+          if (active) return active.recentThrows.tiles;
+          // A pre-upgrade pile may begin with the opening tile dealt by the house.
+          return (table.discard || []).slice(1).slice(-6);
+        }
+
+        function advanceRamiThrow(table, uid, tile) {
+          const turnStartedAt = Math.max(Date.now(), Number(table.turnStartedAt || 0) + 1);
+          const history = recentRamiThrows(table);
+          const tiles = tile ? [...history, {val: tile.val, color: tile.color}].slice(-6) : history;
+          return {turnStartedAt, [`players.${uid}.recentThrows`]: {turn: turnStartedAt, tiles}};
+        }
+
         const ramiDealC = (players, bank, mult, timeBank, timeBankUses) => {
             const d = generateDeck();
             const uids = Object.keys(players).sort();
@@ -9260,8 +9275,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </Tag>;
         }
 
-        function RamiDrawArea({count, discard, canDraw, onDraw}) {
-            return <div className="closed-pool" dir="ltr">
+        function RamiThrowStrip({tiles}) {
+            return <section className="rami-throw-strip" aria-label="זריקות אחרונות" dir="rtl">
+                <span className="rami-throw-label">זריקות אחרונות</span>
+                {tiles.length ? <ol>{tiles.slice().reverse().map((tile, i) =>
+                    <li key={i} data-latest={i === 0 || undefined} style={{color:inkOf(tile.color)}}
+                        aria-label={(i === 0 ? 'האחרונה, ' : '') + (tile.val === '☻' ? 'ג׳וקר' : tile.val + ' ' + ({'#ef4444':'אדום','#3b82f6':'כחול','#f59e0b':'כתום','#0c1322':'שחור'}[tile.color] || ''))}>
+                        {tile.val === '☻' ? '🃏' : tile.val}
+                    </li>)}</ol> : <span className="rami-throw-empty">טרם נזרקו אבנים</span>}
+            </section>;
+        }
+
+        function RamiDrawArea({count, discard, canDraw, onDraw, history}) {
+            return <div className="rami-pool-row"><div className="closed-pool" dir="ltr">
                 <button className="closed-stock" type="button" disabled={!canDraw} onClick={()=>onDraw(true)} aria-label={'משוך אבן מהקופה, ' + count + ' נותרו'}>
                     <span className="closed-stack" aria-hidden="true"><i/><i/><i/></span><span><small>קופה</small><strong>{count}</strong></span>
                 </button>
@@ -9270,7 +9296,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     {discard ? <span className="closed-discard-face" data-discard-id={discard.id} key={discard.id}><RamiTile tile={discard} board /></span> : <span className="closed-empty-discard" />}
                     <small>זריקה אחרונה</small>
                 </button>
-            </div>;
+            </div><RamiThrowStrip tiles={history} /></div>;
         }
 
         function ClosedRamiFrame({players, pool, rack}) {
@@ -9917,7 +9943,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const u = Object.keys(cur.players).sort();
                 const next = u[(u.indexOf(user.uid) + 1) % u.length];
                 // בנק-הזמן הוא ידני (הפעלה מדעת) ונספר ב-tbUses; אין ניכוי אוטומטי כאן.
-                return { [`players.${user.uid}.cards`]: hand, [`players.${user.uid}.missed`]: 0, discard: [...(cur.discard || []), tile], [`players.${user.uid}.threw`]: [...(((cur.players[user.uid] || {}).threw) || []), tile].slice(-6), currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now() };
+                return { [`players.${user.uid}.cards`]: hand, [`players.${user.uid}.missed`]: 0, discard: [...(cur.discard || []), tile], [`players.${user.uid}.threw`]: [...(((cur.players[user.uid] || {}).threw) || []), tile].slice(-6), currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, ...advanceRamiThrow(cur, user.uid, tile) };
             });
             };
 
@@ -10254,7 +10280,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 [`players.${stuckUid}.cards`]: hand,
                                 [`players.${stuckUid}.missed`]: (Number((pl[stuckUid] || {}).missed) || 0) + 1,
                                 [`players.${stuckUid}.threw`]: [...(((pl[stuckUid] || {}).threw) || []), ...(drop ? [drop] : [])].slice(-6),
-                                deck, discard, currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now()
+                                deck, discard, currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, ...advanceRamiThrow(cur, stuckUid, drop)
                             });
                         });
                     } catch (e) {}
@@ -10517,7 +10543,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 }
                                 const u = Object.keys(cur.players).sort();
                                 const next = u[(u.indexOf(cu) + 1) % u.length];
-                                const botUpd = { [`players.${cu}.cards`]: finalHand, deck, discard: [...discard, dropTile], [`players.${cu}.threw`]: [...(((cur.players[cu] || {}).threw) || []), dropTile].slice(-6), currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now() };
+                                const botUpd = { [`players.${cu}.cards`]: finalHand, deck, discard: [...discard, dropTile], [`players.${cu}.threw`]: [...(((cur.players[cu] || {}).threw) || []), dropTile].slice(-6), currentTurn: next, turnPhase: 'draw', drawnThisTurn: false, ...advanceRamiThrow(cur, cu, dropTile) };
                                 if (source === 'discard' && pickedTile) botUpd[`players.${cu}.picked`] = [...(((cur.players[cu] || {}).picked) || []), pickedTile].slice(-8);
                                 else if (passedTile) botUpd[`players.${cu}.passed`] = [...(((cur.players[cu] || {}).passed) || []), passedTile].slice(-8);
                                 tx.update(ref, botUpd);
@@ -10664,7 +10690,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     count={cnt} active={t.currentTurn===u} remaining={timeLeft} seconds={turnSecs}
                     detail={detail} onProfile={()=>setProfileUid(u)} />;
             });
-            const poolStrip = <RamiDrawArea count={(t.deck || []).length} discard={topDiscard}
+            const poolStrip = <RamiDrawArea history={recentRamiThrows(t)} count={(t.deck || []).length} discard={topDiscard}
                 canDraw={myTurn && t.turnPhase==='draw'} onDraw={doDraw} />;
             const turnBannerEl = myTurn
                 ? <div role="status" className="rami-turn-status is-active">
