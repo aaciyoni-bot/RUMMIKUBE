@@ -243,7 +243,9 @@
             touch-action: pan-x pan-y;
             overscroll-behavior: contain;   /* גלילת הלוח לא מושכת את הדף/רענון */
             background: transparent;
+            scrollbar-width: none;
         }
+        #felt-board::-webkit-scrollbar { display: none; }
         .board-empty-hint { color: rgba(148,190,255,0.35); letter-spacing: 0.01em; }
         /* ===== אבן רמיקוב אמיתית =====
            כל המידות ב-em ונגזרות מ-font-size, כך שאותה אבן בדיוק נכונה
@@ -1035,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v223';
+        window.__APP_VER = 'v224';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -7779,7 +7781,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
 
             const [feltSize, setFeltSize] = useState({w:0, h:0});
-            useEffect(() => {
+            React.useLayoutEffect(() => {
                 const el = document.getElementById('felt-board');
                 if (!el) return;
                 const measure = () => {
@@ -8050,7 +8052,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return () => unsub();
             }, [tableDocId]);
 
-            useEffect(() => {
+            React.useLayoutEffect(() => {
                 if(!tableState) return;
                 // בתורך — המצב המקומי של הלוח/המגש הוא מקור-האמת. אסור שהסנכרון "ימשוך חזרה"
                 // את מה שסידרת מהשרת (זה מה שגרם לתקיעות/קפיצות בזמן סידור אבנים): אחרי שסונכרן
@@ -8064,9 +8066,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     ? JSON.stringify([tableState.turnStartedAt, dbCards.filter(Boolean).map(t => t.id).sort()])
                     : tableState.turnStartedAt;
                 const alreadySyncedMyTurn = myTurnNow && startTurnRef.current === turnKey;
-                if (!dragDataRef.current && !alreadySyncedMyTurn && !handPending) {
+                if (!dragDataRef.current && !alreadySyncedMyTurn) {
                     const rawBoard = tableState.board || [];
                     setBoard(rawBoard);
+                    // The shared board is ready even if the private rack is still loading.
+                    if (handPending) return;
                     const fullRack = [...dbCards];
                     while(fullRack.length < 28) fullRack.push(null);
                     setRack(fullRack);
@@ -8846,7 +8850,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const isPlaying = tableState.phase === 'playing';
             const isShowdown = tableState.phase === 'showdown';
             const isMyTurn = tableState.currentTurn === user.uid && !handPending;
-            const myTileCount = rack.filter(t=>t!==null).length;
+            const loadingTileCount = handPending && !Number.isInteger(me?.handCount);
+            const myTileCount = handPending ? me?.handCount : rack.filter(Boolean).length;
             const results = tableState.lastResults;
             if (!tableState.tournamentId && !isSeated && !tileSeatAvailable(tableState)) return <TileUnavailable onLeave={onLeave}/>;
             if (!tableState.tournamentId && (isShowdown || tableState.phase==='closed')) {
@@ -8953,7 +8958,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {showError && <div className="err-shake absolute bottom-[220px] sm:bottom-[250px] left-1/2 z-[100] bg-rose-700 text-white px-6 py-3 rounded-2xl font-black shadow-[0_10px_30px_rgba(225,29,72,0.6)] border-2 border-rose-400 text-center max-w-[90%] text-sm" style={{ transform: 'translateX(-50%)' }}>{showError}</div>}
 
 
-                        <div id="felt-board" dir="ltr" data-board-scale={boardScale} style={{'--board-scale':boardScale}} data-drop="board-new" className="flex-1 relative overflow-auto">
+                        <div id="felt-board" dir="ltr" tabIndex={0} role="region" aria-label="לוח המשחק" data-board-scale={boardScale} style={{'--board-scale':boardScale}} data-drop="board-new" className="flex-1 relative overflow-auto">
                             <div className="board-flow shared-free-board" style={{height:boardLayout.height || undefined, width:boardLayout.width || undefined}}>
                                 {board.map(groupObj => {
                                     const isMyNewGroup = isMyTurn && !hasDropped && !startIdsSet.has(groupObj.id);
@@ -9003,7 +9008,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {isSeated && isPlaying && (
                             <div className="rummy-rack h-48 sm:h-[clamp(7.5rem,26dvh,13rem)] shrink-0 w-[min(96%,56rem)] mx-auto rounded-t-2xl flex flex-col justify-end pb-3 px-2 relative z-30">
                                 <div className="flex items-center justify-between px-2 pb-1 gap-2 flex-wrap">
-                                    <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · {handPending ? 'טוען אבנים…' : '📦 ' + myTileCount}</span>
+                                    <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · {loadingTileCount ? 'טוען אבנים…' : '📦 ' + myTileCount}</span>
                                     <span className="flex items-center gap-2 text-[10px] font-bold">
                                         <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} נק׳ לנקודה</span>
                                         <span className="text-[#6b5230]">קופה {(tableState.deck || []).length}</span>
@@ -9030,7 +9035,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     </div>
 
                     <div className="tile-action-bar rummikub-controls">
-                        <div className="tile-self-pod"><img src={avatarUrl(user)} alt="" /><div><strong>{user.username}</strong><small>{myTileCount} אבנים</small></div>{isMyTurn && isPlaying && <span className="tile-turn-clock" aria-label="הזמן שנותר לתורך">{timeLeft}</span>}</div>
+                        <div className="tile-self-pod"><img src={avatarUrl(user)} alt="" /><div><strong>{user.username}</strong><small>{loadingTileCount ? 'טוען אבנים…' : `${myTileCount} אבנים`}</small></div>{isMyTurn && isPlaying && <span className="tile-turn-clock" aria-label="הזמן שנותר לתורך">{timeLeft}</span>}</div>
                         {isSeated && isPlaying && <>
                             <TileSortControls onRuns={handleSort789} onSets={handleSort777} onArrange={handleSort789} />
                             <button onClick={()=>handleDraw(false)} disabled={!isMyTurn} className="tile-control tile-control-primary">משוך אבן</button>

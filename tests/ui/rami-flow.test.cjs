@@ -58,7 +58,8 @@ assert.equal(w.document.querySelectorAll('.rack-slot .rummy-tile').length,countB
 assert.doesNotMatch(w.document.body.textContent,/משהו נתקע לרגע/);
 // Opening the table on our turn can deliver the public document before our rack.
 const privateTable = {
-  ...table, type:'rummikub', srvAuth:true, board:[], minBuyIn:0, stakes:1,
+  ...table, type:'rummikub', srvAuth:true, minBuyIn:0, stakes:1,
+  board:[{id:'existing-run',tiles:[9,10,11].map(val=>({id:`board-${val}`,val,color:'#3b82f6'}))}],
   turnStartedAt:table.turnStartedAt+1000,
   players:{...table.players,human:{...table.players.human,cards:[],handCount:hand.length}}
 };
@@ -70,6 +71,11 @@ const privateSnapshot = cards => subs.find(s=>s.path==='tables/open-test/priv/hu
 });
 const tiles = () => w.document.querySelectorAll('.rack-slot .rummy-tile').length;
 await React.act(async()=>publicSnapshot(privateTable));
+const felt = w.document.querySelector('#felt-board');
+assert.equal(felt.tabIndex,0,'the board remains keyboard-scrollable without a visible scrollbar');
+assert.equal(felt.querySelectorAll('.board-tile').length,3,'the public board renders while the private rack loads');
+assert.equal(felt.querySelector('.board-empty-hint'),null,'an occupied board never shows the empty-board prompt during entry');
+assert.equal(w.document.querySelector('.tile-self-pod small').textContent,`${hand.length} אבנים`,'the tile count uses the public count while the rack loads');
 await React.act(async()=>privateSnapshot(hand));
 assert.equal(tiles(),hand.length,'a delayed private snapshot populates the active rack');
 assert.equal(w.__inLiveGame,true,'version checks must wait while a player is seated in an open game');
