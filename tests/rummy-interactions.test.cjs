@@ -184,7 +184,7 @@ test('expiry commits a legal drop exactly once and draws one penalty on an untou
 test('club player directory pins the signed-in membership while keeping agent, search and role filters',()=>{
   const self={uid:'self',username:'YONYON',status:'approved',role:'manager'};
   const usersList=[{uid:'client',agentUid:'self',status:'approved'},{uid:'other',status:'approved'},self,{uid:'system',isBot:true,status:'approved'},{uid:'await',status:'pending'}];
-  const source=extract('const players = usersList.filter','// זיהוי כפילויות לפי טלפון');
+  const source=extract('const players = usersList.filter','const blockPhoneDirect = async');
   const roster=(canUseCashier,search='',memFilter='all')=>Array.from(vm.runInNewContext(source+';players',{usersList,user:{uid:'self'},canUseCashier,memFilter,search,ROLES:{MANAGER:'manager',AGENT:'agent'}}),p=>p.uid);
   assert.deepEqual(roster(true),['self','client','other']);assert.deepEqual(roster(false),['self','client']);
   assert.deepEqual(roster(true,'yonyon'),['self']);assert.deepEqual(roster(true,'','managers'),['self']);
