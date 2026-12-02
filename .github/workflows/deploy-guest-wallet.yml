@@ -1,0 +1,29 @@
+name: Deploy guest chip codes
+
+on:
+  push:
+    branches: [codex/guest-wallet-release]
+    paths:
+      - '.github/workflows/deploy-guest-wallet.yml'
+      - 'functions/guestWallet.js'
+
+permissions:
+  contents: read
+
+concurrency: rummikube-guest-wallet-release
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions
+      - run: node --test tests/guest-wallet.test.cjs
+      - name: Deploy guest wallet callable
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkGuestWallet --project rummikube-5c138 --non-interactive

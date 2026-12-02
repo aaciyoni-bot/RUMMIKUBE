@@ -13,6 +13,8 @@ const {getAuth} = require("firebase-admin/auth");
 
 initializeApp();
 const db = getFirestore();
+const {createGuestWallet} = require("./guestWallet");
+exports.rkGuestWallet = onCall({maxInstances: 5, concurrency: 8}, createGuestWallet({db, auth: getAuth(), HttpsError}));
 
 const BONUS_COOLDOWN_MS = 22 * 3600 * 1000;          // כמו בלקוח
 const BONUS_WEIGHTS = [800, 100, 35, 25, 18, 12, 5, 5];
