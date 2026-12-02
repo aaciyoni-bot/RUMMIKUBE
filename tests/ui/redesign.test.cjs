@@ -49,8 +49,8 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(h(Lobby,{user:me}));
     assert.match(body(),/שלום, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
-    await click(btn('רמי סגור'));assert.match(body(),/רמי סגור/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
-    await click(btn('חזרה ללובי'));await click(btn('רמיקוב פתוח'));assert.match(body(),/רמיקוב פתוח/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
+    await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
+    await click(btn('חזרה ללובי'));await click(btn('רמי הורדות'));assert.match(body(),/רמי הורדות/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     for(const closed of [true,false]){
         const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
         const position=i=>w.screens.lessonPosition(closed,i);
@@ -81,14 +81,14 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(null);
     await render(h(Lobby,{user:{...me,uid:'first-visit',stats:{gamesPlayed:0}}}));
     assert.ok(w.document.querySelector('.rk-school'),'first visit can have no joinedAt');
-    await click(btn('דלג ללובי'));assert.deepEqual([...w.document.querySelectorAll('.salon-door')].map(b=>b.getAttribute('aria-label')),['רמי סגור','רמיקוב פתוח']);
+    await click(btn('דלג ללובי'));assert.deepEqual([...w.document.querySelectorAll('.salon-door')].map(b=>b.getAttribute('aria-label')),['רמי','רמי הורדות']);
     assert.equal(w.screens.canOpenManagement(me),false);
     for(const [role,god,expectsNew] of [['manager',false,true],['super_admin',false,true],['player',true,false]]){
         await render(null);
         w.screens.setAccess({uid:'me',god});
         const user={...me,role,managedGames:['rami']};
         assert.equal(w.screens.canOpenManagement(user),true);
-        await render(h(Lobby,{user}));await click(btn('רמי סגור'));
+        await render(h(Lobby,{user}));await click(btn('רמי'));
         assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
         assert.equal(!!btn('ניהול בוטים'),god);if(god){await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));}await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
