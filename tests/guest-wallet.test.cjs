@@ -1,0 +1,92 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {createGuestWallet} = require('../functions/guestWallet');
+
+class HttpsError extends Error {
+    constructor(code, message) {super(message);this.code = code;}
+}
+
+function store(initial) {
+    const values = new Map(Object.entries(initial));
+    const snapshot = key => ({exists:values.has(key), data:() => values.get(key)});
+    const doc = path => ({path, get:async () => snapshot(path)});
+    let nextLog = 0;
+    let pending = Promise.resolve();
+    return {
+        values, doc, collection: path => ({doc:() => doc(path + '/' + (++nextLog))}),
+        runTransaction(callback) {
+            // Serialize conflicting transactions and apply writes only on success.
+            const execution = pending.then(async () => {
+                const writes = [];
+                const tx = {
+                    get: ref => ref.get(),
+                    create: (ref, value) => {
+                        assert.ok(!values.has(ref.path), 'document already exists');
+                        writes.push(() => values.set(ref.path, value));
+                    },
+                    set: (ref, value) => writes.push(() => values.set(ref.path, value)),
+                    update: (ref, change) => {
+                        assert.ok(values.has(ref.path), 'document is missing');
+                        writes.push(() => values.set(ref.path, {...values.get(ref.path), ...change}));
+                    },
+                };
+                const result = await callback(tx);
+                writes.forEach(fn => fn());
+                return result;
+            });
+            pending = execution.catch(() => {});
+            return execution;
+        },
+    };
+}
+
+test('agent code moves chips at most once and opens a returning account without a phone', async () => {
+    const agent = {role:'agent', status:'approved', balance:100.25, agentSharePct:60};
+    const db = store({
+        'memberships/agent_main':agent,
+        'memberships/player_main':{uid:'player', status:'approved', role:'player', balance:7},
+        'memberships/other_main':{uid:'other', status:'approved', role:'player', balance:2},
+    });
+    let time = 1000;
+    const call = createGuestWallet({db, auth:{createCustomToken:async uid => 'token:' + uid}, HttpsError, now:() => time});
+    const request = (op, data = {}, uid) => call({auth:uid ? {uid} : undefined, data:{op, ...data}, rawRequest:{ip:'test'}});
+    await assert.rejects(request('issue', {amount:25}, 'player'), {code:'permission-denied'});
+    await assert.rejects(request('issue', {amount:0.001}, 'agent'), {code:'invalid-argument'});
+    const {code} = await request('issue', {amount:25.25}, 'agent');
+    assert.equal(db.values.get('memberships/agent_main').balance, 100.25);
+
+    const results = await Promise.allSettled([
+        request('redeem', {code}, 'player'),
+        request('redeem', {code}, 'other'),
+    ]);
+    assert.equal(results.filter(item => item.status === 'fulfilled').length, 1);
+    const winner = results[0].status === 'fulfilled' ? 'player' : 'other';
+    const loser = winner === 'player' ? 'other' : 'player';
+    assert.equal(db.values.get('memberships/agent_main').balance, 75);
+    assert.equal(db.values.get('memberships/'+winner+'_main').agentUid, 'agent');
+    assert.deepEqual(await request('redeem', {code}, winner), {amount:25.25, alreadyRedeemed:true});
+    await assert.rejects(request('redeem', {code}, loser), {code:'already-exists'});
+    assert.equal([...db.values.keys()].filter(key => key.startsWith('gameLog/')).length, 1);
+
+    const expired = await request('issue', {amount:5}, 'agent');
+    time = expired.expiresAt;
+    await assert.rejects(request('redeem', {code:expired.code}, winner), {code:'not-found'});
+
+    const guestCode = await request('issue', {amount:25}, 'agent');
+    const credentials = {username:'שחקן_דמו', password:'long-test-password'};
+    const registered = await request('redeem', {...credentials, code:guestCode.code});
+    const uid = registered.token.slice('token:'.length);
+    assert.equal(db.values.get('users/'+uid).phone, undefined);
+    assert.equal(db.values.get('users/'+uid).isGuest, true);
+    assert.equal(db.values.get('memberships/'+uid+'_main').balance, 25);
+    assert.equal(db.values.get('memberships/'+uid+'_main').agentPct, 60);
+    const privateAccount = [...db.values.entries()].find(([key]) => key.startsWith('admin/guestAccess/accounts/'))[1];
+    assert.equal(privateAccount.passwordHash.length, 64);
+    assert.notEqual(privateAccount.passwordHash, credentials.password);
+    await assert.rejects(request('redeem', {...credentials, code:guestCode.code}), {code:'already-exists'});
+    await assert.rejects(request('login', {...credentials, password:'wrong-password'}), {code:'unauthenticated'});
+    assert.deepEqual(await request('login', credentials), {token:registered.token});
+    db.values.delete('memberships/'+uid+'_main');
+    await assert.rejects(request('login', credentials), {code:'permission-denied'});
+    assert.equal(db.values.get('memberships/agent_main').balance, 50);
+});
