@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v232';
+        window.__APP_VER = 'v233';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3234,22 +3234,23 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const openDemo = () => setDemoOpen(true);
             const [walletAvailable, setWalletAvailable] = useState(false);
             const [signupAvailable, setSignupAvailable] = useState(false);
-            const [deviceGuestAvailable, setDeviceGuestAvailable] = useState(false);
+            const walletStatus = useRef(null);
             const [walletMode, setWalletMode] = useState(null);
             useEffect(() => {
                 if (!fbReady) return;
                 let active = true;
-                guestWallet({op:'status'}).then(result => {
-                    if (!active) return;
+                walletStatus.current = guestWallet({op:'status'}).catch(() => null);
+                walletStatus.current.then(result => {
+                    if (!active || !result) return;
                     setWalletAvailable(result.available === true);
                     setSignupAvailable(result.available === true && result.signup === true);
-                    setDeviceGuestAvailable(result.available === true && result.deviceGuest === true);
-                }).catch(() => {});
+                });
                 return () => {active = false;};
             }, [fbReady]);
             const enterGuest = async () => {
                 setLegacyGuest(false);
-                if (!deviceGuestAvailable) {
+                const status = await walletStatus.current;
+                if (!status?.available || !status.deviceGuest) {
                     setGuestOpen(true);
                     return;
                 }
