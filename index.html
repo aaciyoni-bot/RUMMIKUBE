@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=235">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=237">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v236';
+        window.__APP_VER = 'v237';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -1910,6 +1910,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
         const isGodUser = u => hasTableAccess(u,"god");
         const isSiteOwner = u => hasTableAccess(u,"owner");
         const canManageBots = user => isSiteOwner(user) || isGodUser(user);
+        const canSetAutoFill = user => isSiteOwner(user) || hasTableAccess(user,'primary');
         // מי רשאי לנהל משחק מסוים: אדמין/בעלים - הכל; מנהל - רק משחקים שסומנו לו
         const canManageGame = (u, gameId) => {
             if (!u) return false;
@@ -3817,12 +3818,25 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (!fbReady || !dbUser?.uid) return;
                 const tick = () => {
                     const tbls = tablesRef2.current || [];
-                    if (!tbls.some(t => t.botTable)) return;
-                    try { window.fb.httpsCallable(window.fb.functions, 'botTick')({}); } catch (e) {}
+                    if (!tbls.some(t => t.botTable || (window.__club?.botsActive !== false && ['rami','rummikub'].includes(t.type)
+                        && !t.tournamentId && tileSeatAvailable(t) && Object.values(t.players || {}).some(p => p && !p.isBot)))) return;
+                    window.fb.httpsCallable(window.fb.functions, 'botTick')({}).catch(()=>{});
                 };
                 const iv = setInterval(tick, 5000);
                 return () => clearInterval(iv);
             }, [fbReady, dbUser?.uid]);
+
+            const autoFilledTwins = useRef(new Set());
+            useEffect(() => {
+                if (!dbUser?.uid) return;
+                for (const table of tablesDB) {
+                    const id = table.docId || table.id;
+                    if (table.phase !== 'playing' || !table.autoFilledAt || !table.players?.[dbUser.uid] || !id
+                        || autoFilledTwins.current.has(id)) continue;
+                    autoFilledTwins.current.add(id);
+                    void spawnTwinTable(table);
+                }
+            }, [tablesDB, dbUser?.uid]);
 
             // שער: בלי קלאב פעיל - מסך הקלאבים. ממתינים שהחברות תיטען לפני שקובעים "בהמתנה"!
             useEffect(() => {
@@ -4015,16 +4029,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 await act(decision);
                 setBusy(false);
             };
-            return <div className="max-w-lg mx-auto flex flex-wrap items-center justify-between gap-3">
+            return <div className="rk-rematch-actions max-w-lg mx-auto flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <p className="font-bold">משחק נוסף?</p>
-                    <p>{remaining>0 ? 'נותרו '+remaining+' שניות' : 'מעדכן את השולחן…'}
+                    <p className="rk-rematch-progress">{remaining>0 ? 'נותרו '+remaining+' שניות' : 'מעדכן את השולחן…'}
                         {projection ? ' · '+projection.approved+' מתוך '+projection.seats+' אישרו' : ''}</p>
                     {voted && <p role="status">אישרת. מחכים לשאר השחקנים.</p>}
                 </div>
                 <div className="flex gap-2">
                     <button type="button" className="rk-btn rk-cyan px-4 py-2" disabled={busy || voted || !remaining} onClick={()=>choose('yes')}>כן, משחק נוסף</button>
-                    <button type="button" className="rk-btn px-4 py-2" disabled={busy || !remaining} onClick={()=>choose('no')}>לא, סיום</button>
+                    <button type="button" className="rk-btn rk-rematch-decline px-4 py-2" disabled={busy || !remaining} onClick={()=>choose('no')}>לא, סיום</button>
                 </div>
             </div>;
         }
@@ -4649,7 +4663,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <header className="rk-ui rk-list-head" dir="rtl"><button type="button" className="rk-back" onClick={onBack}>חזרה ללובי</button><div className="rk-list-title"><div><RackBrand inline/><h1>{game==='rami'?'שולחנות רמי':'שולחנות רמי הורדות'}</h1></div><RackMotif game={game}/></div>
                 {onResume && <button type="button" className="rk-btn rk-cyan" onClick={onResume}>חזרה לשולחן שלי</button>}
                 {onCreate && <button className="rk-btn rk-cyan rk-create" onClick={onCreate}>＋ שולחן חדש</button>}
-                {onBots && <section className="rk-bot-tables"><h2>שולחנות אימון</h2><div>{[['bots','בוטים בלבד','4 בוטים'],['full','3 בוטים +','שחקן אחד'],['half','2 בוטים +','2 שחקנים']].map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}><i aria-hidden="true">🤖</i>{a}<br/>{b}</button>)}</div></section>}</header>;
+                {onBots && <section className="rk-bot-tables"><h2>שולחנות אימון</h2><div>{[['bots','אימון אוטומטי','4 שחקני מחשב'],['full','שלושה מקומות מאוישים','מקום אחד פנוי'],['half','שני מקומות מאוישים','שני מקומות פנויים']].map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}><i aria-hidden="true">🤖</i>{a}<br/>{b}</button>)}</div></section>}</header>;
         }
         function RackTableRow({table,game,fee,mine,onJoin,onDelete}){
             const seats=Object.keys(table.players || {}).length,cap=Number(table.maxPlayers)||4;
@@ -4661,10 +4675,21 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return !!user && (canManageBots(user) || [ROLES.SUPER_ADMIN,ROLES.CLUB_OWNER,ROLES.MANAGER,ROLES.AGENT].includes(user.role));
         }
         function RackManage({pending=0,god,botAccess,botBusy,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,section,onSection,settlements='/backoffice.html'}){
-            const tabs=[['overview','בית המועדון','house'],['cashier','קופה','wallet'],['members','חברים','address-book'],['players','שחקנים','users'],['requests','בקשות הצטרפות','user-check'],['report','התחשבנות','chart-line'],...(botAccess?[['bots','ניהול בוטים','robot']]:[]),['settings','ניהול','gear']];
+            const tabs=[['overview','בית המועדון','house'],['cashier','קופה','wallet'],['members','חברים','address-book'],['players','שחקנים','users'],['requests','בקשות הצטרפות','user-check'],['report','התחשבנות','chart-line'],...(botAccess?[['bots','מילוי שולחנות','users-gear']]:[]),['settings','ניהול','gear']];
             return <section className="rk-office-head" dir="rtl" id="rk-management"><h1>ניהול מועדון</h1>
                 <nav className="rk-office-nav" aria-label="ניהול מועדון">{tabs.map(([id,label,icon])=><button key={id} aria-current={id===section?'page':undefined} onClick={()=>onSection(id)}><i aria-hidden="true" className={'fa-solid fa-'+icon}/>{label}{id==='requests'&&<b>{pending}</b>}</button>)}</nav>
-                {section==='bots' && botAccess && <section className="rk-office-tools"><h2>ניהול בוטים</h2><p>{count ?? '…'} בוטים במערכת</p><button disabled={botBusy} onClick={onCreate}>הוספת 20 בוטים</button><button disabled={botBusy} onClick={onRename}>שינוי שמות הבוטים</button><button disabled={botBusy} onClick={onToggle}>{enabled?'השבתת בוטים':'הפעלת בוטים'}</button></section>}
+                {section==='bots' && botAccess && <section className="rk-office-tools">
+                    {onToggle && <div className="rk-auto-fill">
+                        <div><h2>מילוי אוטומטי של שולחנות</h2><p>ממלא מקומות פנויים בשולחנות שממתינים לשחקנים.</p></div>
+                        <button type="button" className="rk-auto-fill-switch" role="switch" aria-label="מילוי אוטומטי של שולחנות"
+                            aria-checked={enabled} disabled={botBusy} onClick={onToggle}>
+                            <span className="rk-auto-fill-dot" aria-hidden="true"/><b dir="ltr">{enabled?'ON':'OFF'}</b>
+                        </button>
+                    </div>}
+                    <h2>מאגר שחקני מחשב</h2><p>{count ?? '…'} שחקנים במאגר</p>
+                    <button disabled={botBusy} onClick={onCreate}>הוספת 20 למאגר</button>
+                    <button disabled={botBusy} onClick={onRename}>שינוי שמות במאגר</button>
+                </section>}
                 {section==='settings' && <>{god && <DeletionInbox/>}{canBlock && <button className="rk-btn rk-danger" onClick={onBlock}>חסימת מספר</button>}</>}</section>;
         }
         function RackRotate({onContinue,onLandscape,onLobby}){
@@ -5828,7 +5853,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 try {
                     const bi = Math.max(1, round2(Number(ramiOpts.buyIn) || 100));
                     await window.fb.httpsCallable(window.fb.functions, 'ramiOpenBotTable')({ kind, buyIn: bi });
-                    showToast(kind === 'bots' ? 'שולחן בוטים נפתח ורץ לבד! 🤖' : kind === 'full' ? 'שולחן מלא — 3 בוטים ממתינים לשחקן רביעי 🤖' : 'שולחן חצי — 2 בוטים ממתינים ל-2 שחקנים 🤖', 'success');
+                    showToast(kind === 'bots' ? 'שולחן האימון נפתח' : kind === 'full' ? 'נפתח שולחן עם מקום פנוי אחד' : 'נפתח שולחן עם שני מקומות פנויים', 'success');
                 } catch (e) { showToast((e && e.message) || 'שגיאה בפתיחת שולחן', 'error'); }
                 finally { setBotTblBusy(false); }
             };
@@ -7441,22 +7466,31 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 botLock.current=true;setBotBusy(true);
                 try {
                     await window.fb.httpsCallable(window.fb.functions,'rkManageClubBots')({op,requestId:crypto.randomUUID(),...extra});
-                    showToast(op==='create'?'נוספו 20 בוטים':op==='rename'?'שמות הבוטים עודכנו':extra.enabled?'הבוטים הופעלו':'הבוטים הושבתו','success');
+                    showToast(op==='create'?'נוספו 20 שחקנים למאגר':'השמות במאגר עודכנו','success');
                 }catch(e){showToast(fnErr(e),'error');}finally{botLock.current=false;setBotBusy(false);}
             };
             const handleCreateBots=()=>manageBots('create');
-            const handleRenameBots=()=>{if(window.confirm('לשנות את שמות הבוטים במאגר?'))manageBots('rename');};
+            const handleRenameBots=()=>{if(window.confirm('לשנות את שמות השחקנים במאגר?'))manageBots('rename');};
             const handleDeleteBots = async () => {
                 if (!isGodUser(user)) return;
-                if(!window.confirm("למחוק את כל הבוטים?")) return;
+                if(!window.confirm("לרוקן את מאגר שחקני המחשב?")) return;
                 try {
                     const botQ = window.fb.query(window.fb.collection(window.fb.db, "users"), window.fb.where("isBot", "==", true));
                     const snaps = await window.fb.getDocs(botQ);
                     for (const d of snaps.docs) { await window.fb.deleteDoc(d.ref); }
-                    showToast("כל הבוטים נמחקו.", "info");
-                } catch(e) { showToast("שגיאה במחיקת בוטים", "error"); }
+                    showToast("מאגר שחקני המחשב רוקן.", "info");
+                } catch(e) { showToast("ניקוי המאגר נכשל", "error"); }
             };
-            const handleToggleBots = ()=>manageBots('enabled',{enabled:clubSettings?.botsActive===false});
+            const handleToggleBots = async ()=>{
+                if (!canSetAutoFill(user) || botLock.current) return;
+                const enabled=clubSettings?.botsActive===false;
+                botLock.current=true;setBotBusy(true);
+                try{
+                    await window.fb.httpsCallable(window.fb.functions,'rkSetTileAutoFill')({enabled});
+                    showToast(enabled?'המילוי האוטומטי הופעל':'המילוי האוטומטי כובה','success');
+                }catch(e){showToast(fnErr(e),'error');}
+                finally{botLock.current=false;setBotBusy(false);}
+            };
 
             // סוכן רואה רק את המופנים שלו; בעלים/מנהל רואים הכל.
             // 'rejected' מסונן — אחרת דחוי חוזר לרשימת הממתינים לנצח.
@@ -7520,7 +7554,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return (
                 <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
-                        <RackManage botAccess={botAccess} botBusy={botBusy} pending={pendingUsers.length} section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={handleToggleBots} onBlock={blockPhoneDirect}/>
+                        <RackManage botAccess={botAccess} botBusy={botBusy} pending={pendingUsers.length} section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={canSetAutoFill(user)?handleToggleBots:undefined} onBlock={blockPhoneDirect}/>
                         {section==='overview' && <div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>}
                         {['cashier','members'].includes(section) && <CashierDesk members={usersList} user={user} manager={canUseCashier} club={clubSettings} section={section} onSection={setSection} onMember={setPlayerFile} loading={memberListState==='loading'}/>}
                         {section==='report' && <window.RackOffice.Report/>}
@@ -7530,7 +7564,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {section==='settings' && (god||isSiteOwner(user)) && <MergeAccounts members={usersList}/>}
                         {section==='settings' && <>
                         <div className="flex gap-2 flex-wrap mb-3">
-                            {god && <button className="text-xs text-slate-400" onClick={handleDeleteBots}>מחיקת בוטים</button>}
+                            {god && <button className="text-xs text-slate-400" onClick={handleDeleteBots}>ניקוי המאגר</button>}
                         </div>
 
                         <div id="bo-overview" className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -7560,7 +7594,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                             <div className="text-[9px] text-slate-500 font-bold mt-0.5">{clubStats.ratedGames || 0} משחקים</div>
                                         </div>
                                         {god && <div className="bg-slate-950/50 rounded-xl p-3 border border-white/5">
-                                            <div className="text-[10px] text-slate-400 font-bold mb-1">בוטים מול אנושיים</div>
+                                            <div className="text-[10px] text-slate-400 font-bold mb-1">תוצאת משחקים משולבים</div>
                                             <div className={`font-black text-lg ${(clubStats.botVsHuman || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} dir="ltr">{(clubStats.botVsHuman || 0) > 0 ? '+' : ''}{formatMoney(clubStats.botVsHuman || 0)} נק׳</div>
                                             <div className="text-[9px] text-slate-500 font-bold mt-0.5">{(clubStats.botVsHuman || 0) >= 0 ? 'הבית הרוויח מהשחקנים' : 'הבית שילם לשחקנים'}</div>
                                         </div>}
@@ -8912,7 +8946,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const nm = botDisplayName(usedNames, usedKeys);
                     const res = await window.fb.httpsCallable(window.fb.functions, 'rummyAddBot')({ tableId: tableState.id, name: nm });
                     if (res?.data?.becameFull) spawnTwinTable(tableState);
-                } catch (e) { showToast(fnErr(e), 'error'); }
+                } catch (e) { showToast(fnErr(e).replace('אין בוט פנוי','אין שחקן פנוי'), 'error'); }
                 finally { addBotBusyRef.current = false; }
             };
 
@@ -9227,7 +9261,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                                 {!isSeated && (tableState.tournamentId || tileSeatAvailable(tableState)) && <button onClick={handleSit} className="bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-3 rounded-xl font-black w-full text-lg shadow-lg">התיישב בשולחן ({formatMoney(tableState.minBuyIn)})</button>}
                                 {canManageBots(user) && Object.keys(tableState.players || {}).length < (Number(tableState.maxPlayers) || 4) && (
-                                    <button onClick={handleAddBot} className="w-full mt-2 bg-purple-600/80 hover:bg-purple-500 text-white py-2.5 rounded-2xl font-black border border-purple-400/30">➕ הוסף בוט</button>
+                                    <button onClick={handleAddBot} className="rk-btn w-full mt-2 py-2.5 rounded-2xl font-black">＋ הוספת שחקן ידנית</button>
                                 )}
                                 <button onClick={onLeave} className="mt-4 text-slate-400 hover:text-white underline text-sm font-bold">חזרה ללובי</button>
                                 {isSeated && <button onClick={handleLeave} className="mt-4 mr-4 text-slate-300 underline text-sm font-bold">עזיבת שולחן וקבלת החזר</button>}
@@ -10660,7 +10694,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const nm = botDisplayName(usedNames, usedKeys);
                     const res = await window.fb.httpsCallable(window.fb.functions, 'ramiAddBot')({ tableId: t.id, name: nm });
                     if (res?.data?.becameFull) spawnTwinTable(t);
-                } catch (e) { showToast(fnErr(e), 'error'); }
+                } catch (e) { showToast(fnErr(e).replace('אין בוט פנוי','אין שחקן פנוי'), 'error'); }
                 finally { addBotBusyRef.current = false; }
             };
 
@@ -10959,7 +10993,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     : <><div className="text-emerald-400 font-black py-2">אתה בפנים · ממתין לשחקנים…</div>
                                         <button onClick={leaveTable} className="w-full mt-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-2xl font-black border border-white/10">עזוב שולחן וקבל החזר מלא ←</button></>}
                                 {canManageBots(user) && uids.length < (Number(t.maxPlayers) || 4) && (
-                                    <button onClick={handleAddBot} className="w-full mt-2 bg-purple-600/80 hover:bg-purple-500 text-white py-2.5 rounded-2xl font-black border border-purple-400/30">➕ הוסף בוט</button>
+                                    <button onClick={handleAddBot} className="rk-btn w-full mt-2 py-2.5 rounded-2xl font-black">＋ הוספת שחקן ידנית</button>
                                 )}                            </div>
                         </div>
                     </div>

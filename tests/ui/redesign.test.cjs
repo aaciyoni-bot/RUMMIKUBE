@@ -91,17 +91,40 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         await render(h(Lobby,{user}));await click(btn('רמי'));
         assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
-        assert.equal(!!btn('ניהול בוטים'),god);if(god){await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));}await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
+        assert.equal(!!btn('מילוי שולחנות'),god);
+        if(god){
+            await click(btn('מילוי שולחנות'));
+            assert.ok(btn('הוספת 20 למאגר'));
+            assert.equal(w.document.querySelector('[role="switch"]'),null);
+        }
+        await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
         assert.equal(body().includes('חסימת מספר'),god);
     }
     await render(null);
     w.screens.setAccess({uid:'me',owner:true,god:false});
-    await render(h(w.screens.BackofficeView,{user:{...me,role:'player'},clubSettings:{rakePct:6},showToast:noop}));
-    await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));assert.equal(body().includes('מחיקת בוטים'),false);
+    const fillChanges=[];
+    const baseCallable=w.fb.httpsCallable;
+    w.fb.httpsCallable=(functions,name)=>name==='rkSetTileAutoFill'
+        ? async data=>{fillChanges.push(data.enabled);return {data};}
+        : baseCallable(functions,name);
+    const ownerOffice=enabled=>h(w.screens.BackofficeView,{user:{...me,role:'player'},clubSettings:{rakePct:6,botsActive:enabled},showToast:noop});
+    await render(ownerOffice(true));
+    await click(btn('מילוי שולחנות'));
+    assert.ok(btn('הוספת 20 למאגר'));
+    let toggle=w.document.querySelector('[role="switch"]');
+    assert.equal(toggle.getAttribute('aria-checked'),'true');
+    await click(toggle);
+    await render(ownerOffice(false));
+    toggle=w.document.querySelector('[role="switch"]');
+    assert.equal(toggle.getAttribute('aria-checked'),'false');
+    await click(toggle);
+    assert.deepEqual(fillChanges,[false,true]);
+    assert.doesNotMatch(w.document.querySelector('.rk-office-tools').textContent,/\bbot\b/i);
+    w.fb.httpsCallable=baseCallable;
     await render(null);
     w.screens.setAccess({uid:'old-identity',god:true});
     await render(h(w.screens.BackofficeView,{user:{...me,role:'manager'},clubSettings:{rakePct:6},showToast:noop}));
-    assert.equal(body().includes('ניהול בוטים'),false);assert.equal(subscriptions.has('users:isBot'),false);
+    assert.equal(body().includes('מילוי שולחנות'),false);assert.equal(subscriptions.has('users:isBot'),false);
     // Both management sections must keep the game route and the selected club.
     await render(null);
     const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25};
