@@ -130,7 +130,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         results.forEach((result,index) => {
           const kind = result.status === "fulfilled" ? result.value : "failed";
           if (kind) totals[kind] = (totals[kind] || 0) + 1;
-          if (kind === "failed" || kind?.startsWith("invalid")) skipped.add(due[i+index].doc.id);
+          if (kind === "failed" || (typeof kind === "string" && kind.startsWith("invalid"))) skipped.add(due[i+index].doc.id);
           else if (kind && !due[i+index].rematch && !due[i+index].fill) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
         });
       }
