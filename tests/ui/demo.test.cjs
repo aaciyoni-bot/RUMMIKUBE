@@ -8,7 +8,7 @@ const ReactDOM = {...require('react-dom'),...require('react-dom/client')};
 
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 const jsx = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1]
-    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, newDemo, demoComputerTurn, validateGroup};');
+    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
 const w = new JSDOM('<div id="root"></div>', {url:'http://localhost/', runScripts:'outside-only', pretendToBeVisual:true}).window;
 global.window = w;
 global.document = w.document;
@@ -36,7 +36,10 @@ function assertTiles(game) {
 }
 
 (async () => {
-    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, newDemo, demoComputerTurn} = w.DemoTest;
+    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
+    const key = deviceGuestKey();
+    assert.match(key, /^[0-9a-f]{64}$/);
+    assert.equal(deviceGuestKey(), key, 'Guest identity is reused across entries on this browser');
     for (const mode of ['open', 'closed']) {
         let game = newDemo(mode);
         assertTiles(game);
@@ -132,6 +135,16 @@ function assertTiles(game) {
     await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
     assert.match(w.document.querySelector('[role="alert"]').textContent, /קוד הצ׳יפים מומש.*כניסה עם שם משתמש/);
     assert.equal(done, false);
+    w.fb.signInWithCustomToken = async (_, value) => {token = value;};
+    await React.act(() => root.render(React.createElement(GuestWalletForm, {mode:'signup', onDone:() => {done = true;}})));
+    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'יצירת חשבון');
+    assert.equal(w.document.querySelector('input[name="code"], input[type="tel"], input[type="email"]'), null);
+    w.document.querySelector('input[name="username"]').value = 'newPlayer';
+    w.document.querySelector('input[name="password"]').value = 'test-password';
+    await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
+    assert.equal(payload.op, 'signup');
+    assert.equal(payload.username, 'newPlayer');
+    assert.ok(done);
     await React.act(() => root.unmount());
     w.close();
     console.log('PASS: entry without an account, both demo modes, tile conservation and voucher form.');
