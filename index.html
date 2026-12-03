@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=237">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=238">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v237';
+        window.__APP_VER = 'v238';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4606,7 +4606,210 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <footer>{[['sets','777 · קבוצות'],['runs','789 · רצפים'],['draw','משוך אבן'],['finish','סיים תור']].filter(([cmd])=>!closed||cmd!=='sets').map(([cmd,name])=><button type="button" key={cmd} disabled={step.cmd!==cmd} onClick={()=>command(cmd)}>{name}</button>)}</footer></>}
             </section>;
         }
-        function RackHome({user,onDemo,tables,mine,avatar,version,level,onGame,onResume,showToast,children}){
+        const tileOverviewMode = table => table.type === 'rami' ? 'רמי' : 'רמי הורדות';
+        const canWatchTileTables = (user, tables) =>
+            canSetAutoFill(user) && !tables.some(table =>
+                ['playing', 'showdown'].includes(table.phase) && table.players?.[user.uid] && !table.players[user.uid].out
+            );
+
+        // Project only what is visible at the table. Never load private hands
+        // or give the overview a reference to the contents of a rack or deck.
+        function tileOverviewSnapshot(table) {
+            const visibleTile = tile => tile && {id:tile.id, val:tile.val, color:tile.color};
+            const seat = table.players?.[table.currentTurn];
+            const started = Number(table.turnStartedAt) || 0;
+            const open = table.type === 'rummikub';
+            const result = table.lastResults;
+            const finished = ['showdown', 'closed'].includes(table.phase);
+            const settledBoard = open && !table.srvAuth && !finished && table.openFinish?.turn !== started &&
+                Array.isArray(table.turnSnapBoard) ? table.turnSnapBoard : table.board;
+            const board = open ? (settledBoard || []).map(group => (group?.tiles || []).filter(Boolean).map(visibleTile)) : [];
+            const players = Object.keys(table.players || {}).sort().map(uid => {
+                const player = table.players[uid];
+                const automated = !!player.isBot || uid.startsWith('bot_');
+                const publicCount = player.handCount != null && (!automated || !Array.isArray(player.cards));
+                const count = publicCount ? Number(player.handCount) : player.cards?.filter(Boolean).length;
+                return {
+                    uid, automated, name:player.username || player.name || 'שחקן', out:!!player.out,
+                    avatar:avatarUrl({uid, photo:player.photo, avatarSeed:player.avatarSeed}),
+                    count:Number.isFinite(count) ? Math.max(0,count) : null,
+                    missed:Number(player.missed) || 0,
+                    picked:visibleTile(player.picked?.at(-1)),
+                    threw:visibleTile(player.threw?.at(-1)),
+                    recentThrow:player.recentThrows?.turn === started ? visibleTile(player.recentThrows.tiles?.at(-1)) : null
+                };
+            });
+            return {
+                phase:table.phase, mode:tileOverviewMode(table), open, players, board, started,
+                current:table.phase === 'playing' ? table.currentTurn : null,
+                seconds:(open && Number(seat?.missed) >= 2 ? 10 : Number(table.turnSeconds) || (open ? 60 : 40)) +
+                    (!open && Number(seat?.tbBonusAt) === started ? Number(seat?.tbBonus) || 0 : 0),
+                drawn:table.turnPhase === 'discard' || !!table.drawnThisTurn,
+                deckCount:table.deck?.length || 0, discardCount:table.discard?.length || 0,
+                discard:visibleTile(table.discard?.at(-1)),
+                winner:finished ? (result?.winnerName || players.find(p => p.uid === table.winner)?.name) : null,
+                draw:finished && !!result?.draw
+            };
+        }
+
+        function tileOverviewMoves(before, after) {
+            if (!before || before.phase !== 'playing') return [];
+            const actor = before.players.find(p => p.uid === before.current);
+            const updated = after.players.find(p => p.uid === before.current);
+            if (!actor || !updated) return [];
+            const moves = [];
+            const add = (label, tiles = []) => moves.push({name:actor.name, label, tiles});
+            const sameTile = (a,b) => a?.id === b?.id && a?.val === b?.val && a?.color === b?.color;
+            const turnEnded = before.started !== after.started || before.current !== after.current;
+            const stillPlaying = after.phase === 'playing';
+            if (turnEnded && stillPlaying) {
+                const order = before.players.filter(p => !p.out).map(p => p.uid);
+                const next = order[(order.indexOf(before.current) + 1) % order.length];
+                if (after.current !== next) return [];
+            }
+            const timedOut = updated.missed > actor.missed;
+            if (after.open) {
+                const key = board => JSON.stringify(board.map(group => group.map(tile => tile.id || [tile.val,tile.color])));
+                if (key(before.board) !== key(after.board)) {
+                    const existing = new Set(before.board.flat().map(tile => tile.id));
+                    const added = after.board.flat().filter(tile => tile.id != null && !existing.has(tile.id));
+                    add(added.length ? 'הנחת אבנים' : 'סידור קבוצות', added);
+                } else if (turnEnded && stillPlaying && after.deckCount < before.deckCount) {
+                    add(timedOut ? 'משיכה בתום הזמן' : 'משיכה מהקופה');
+                } else if (turnEnded && stillPlaying && !updated.out) {
+                    add('סיום תור');
+                }
+            } else {
+                const recent = updated.recentThrow;
+                const picked = updated.picked;
+                const drewFromDiscard = before.discard && sameTile(picked,before.discard) && !sameTile(picked,actor.picked);
+                const newDiscard = after.discard && !sameTile(before.discard,after.discard);
+                if (!before.drawn && ((!turnEnded && after.drawn) || (turnEnded && drewFromDiscard))) {
+                    const fromDiscard = drewFromDiscard || after.discardCount === before.discardCount - 1;
+                    add(fromDiscard ? 'משיכה מערימת ההשלכות' : 'משיכה מהקופה',
+                        fromDiscard && before.discard ? [before.discard] : []);
+                } else if (!before.drawn && turnEnded && stillPlaying && after.deckCount < before.deckCount) {
+                    add(timedOut ? 'משיכה בתום הזמן' : 'משיכה מהקופה');
+                }
+                const threw = newDiscard || (after.discardCount > before.discardCount &&
+                    (sameTile(recent,after.discard) || !sameTile(updated.threw,actor.threw)));
+                if (turnEnded && after.discard && threw) {
+                    add('השלכת אבן', [after.discard]);
+                } else if (turnEnded && stillPlaying && !moves.length && !updated.out) {
+                    add('סיום תור');
+                }
+            }
+            return moves;
+        }
+
+        function TileTableOverview({tables, onExit}) {
+            const [selected, setSelected] = useState(null);
+            const title = useRef(null);
+            const active = tables.filter(t => t.phase === 'playing')
+                .sort((a,b) => (a.createdAt || 0) - (b.createdAt || 0));
+            const table = selected && tables.find(t => t.docId === selected);
+            const back = () => selected ? setSelected(null) : onExit();
+            useEffect(() => { title.current?.focus(); }, [selected]);
+            return <div className="rk-page scrollable-content" dir="rtl">
+                <section className="rk-watch" onKeyDown={e=>{if(e.key === 'Escape') back();}}>
+                    <header className="rk-watch-head">
+                        <div><h1 ref={title} tabIndex={-1}>מבט־על</h1>
+                            <p>{selected && table ? tileOverviewMode(table) : 'שולחנות פעילים'}</p></div>
+                        <button type="button" className="rk-watch-action" onClick={back}>
+                            <i aria-hidden="true" className="fa-solid fa-arrow-right"/> {selected ? 'כל השולחנות' : 'חזרה ללובי'}
+                        </button>
+                    </header>
+                    {selected ? table ? <TileOverviewBoard key={selected} table={table}/>
+                        : <p className="rk-watch-empty" role="status">השולחן נסגר</p>
+                        : active.length > 0 ? <ul className="rk-watch-directory">
+                            {active.map(t => <li key={t.docId}>
+                                <button type="button" onClick={()=>setSelected(t.docId)}>
+                                    <span className="rk-watch-table-icon"><i aria-hidden="true" className="fa-regular fa-eye"/></span>
+                                    <span className="rk-watch-table-copy">
+                                        <strong>{tileOverviewMode(t)}{t.name ? ' · ' + t.name : ''}</strong>
+                                        <span>{Object.values(t.players || {}).filter(p=>!p.out).length} שחקנים
+                                            {t.minBuyIn > 0 && ' · ' + rackAmount(t.minBuyIn) + ' צ׳יפים'}</span>
+                                        <small>{Object.values(t.players || {}).filter(p=>!p.out)
+                                            .map(p=>p.username || p.name || 'שחקן').join(' · ')}</small>
+                                    </span>
+                                    <span className="rk-watch-open">צפייה <i aria-hidden="true" className="fa-solid fa-arrow-left"/></span>
+                                </button>
+                            </li>)}
+                        </ul> : <p className="rk-watch-empty" role="status">אין כרגע שולחנות פעילים</p>}
+                </section>
+            </div>;
+        }
+
+        function TileOverviewBoard({table}) {
+            const state = useMemo(()=>tileOverviewSnapshot(table),[table]);
+            const previous = useRef(null);
+            const eventId = useRef(0);
+            const [history, setHistory] = useState([]);
+            const [now, setNow] = useState(Date.now);
+            useEffect(() => {
+                const before = previous.current;
+                previous.current = state;
+                if (before && before.phase !== 'playing' && state.phase === 'playing') setHistory([]);
+                const moves = tileOverviewMoves(before,state).map(move=>({...move,id:++eventId.current}));
+                if (moves.length) setHistory(list=>[...moves.reverse(), ...list].slice(0,16));
+            },[state]);
+            useEffect(() => {
+                if (!state.current) return;
+                const tick = ()=>setNow(Date.now());
+                tick();
+                const interval = setInterval(tick,1000);
+                return ()=>clearInterval(interval);
+            },[state.current,state.started]);
+            const elapsed = Math.max(0,Math.floor((now-state.started)/1000));
+            const remaining = Math.max(0,state.seconds-elapsed);
+            const current = state.players.find(p=>p.uid === state.current);
+            const positions = state.players.length === 2 ? ['north','south'] :
+                state.players.length === 3 ? ['north','east','west'] : ['north','east','south','west'];
+            const status = state.winner ? 'ניצחון של ' + state.winner : state.draw ? 'המשחק הסתיים בתיקו' :
+                state.phase === 'closed' ? 'השולחן נסגר' : state.phase === 'showdown' ? 'המשחק הסתיים' :
+                state.phase === 'waiting' ? 'ממתינים למשחק הבא' : current ? 'בתור עכשיו · ' + current.name : '';
+            return <div className="rk-watch-content">
+                <section className="rk-watch-game" aria-label="מצב השולחן">
+                    <p className="rk-watch-status" role="status"><bdi>{status}</bdi></p>
+                    <div className="rk-watch-table" data-seats={state.players.length}>
+                        {state.players.map((player,i) => <div key={player.uid} className="rk-watch-seat"
+                            data-position={positions[i]} data-active={state.current === player.uid || undefined}>
+                            <img src={player.avatar} alt=""/>
+                            <span><strong dir="auto">{player.name}</strong>
+                                <small>{player.out ? 'יצא מהמשחק' : [player.count != null ? player.count + ' אבנים' : null,
+                                    player.automated ? 'אוטומטי' : null].filter(Boolean).join(' · ')}</small></span>
+                            {state.current === player.uid && state.started > 0 &&
+                                <span className="rk-watch-clock" aria-label="שניות לסיום התור">{remaining}</span>}
+                        </div>)}
+                        <div className="rk-watch-felt">
+                            {state.open && <div className="rk-watch-melds" aria-label="קבוצות על הלוח">
+                                {state.board.some(group=>group.length) ? state.board.filter(group=>group.length).map((group,i) =>
+                                    <div key={i} className="rk-watch-meld" dir="ltr">{group.map((tile,j)=><RamiTile key={j} tile={tile} board sm/>)}</div>
+                                ) : <span>הלוח ריק</span>}
+                            </div>}
+                            <div className="rk-watch-piles">
+                                <div><span className="rk-watch-deck" aria-hidden="true"><i className="fa-solid fa-layer-group"/></span>
+                                    <small>קופה · {state.deckCount}</small></div>
+                                {!state.open && <div>{state.discard ? <RamiTile tile={state.discard} board sm/> :
+                                    <span className="rk-watch-discard-empty" aria-hidden="true"/>}
+                                    <small>השלכות · {state.discardCount}</small></div>}
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <aside className="rk-watch-history" aria-label="מהלכים אחרונים">
+                    <h2>מהלכים אחרונים</h2>
+                    {history.length ? <ol>{history.map(move=><li key={move.id}>
+                        <div><strong dir="auto">{move.name}</strong><span>{move.label}</span></div>
+                        {move.tiles.length > 0 && <div className="rk-watch-move-tiles" dir="ltr">
+                            {move.tiles.map((tile,i)=><RamiTile key={i} tile={tile} mini/>)}
+                        </div>}
+                    </li>)}</ol> : <p>המהלך הבא יופיע כאן</p>}
+                </aside>
+            </div>;
+        }
+
+        function RackHome({user,onDemo,onWatch,tables,mine,avatar,version,level,onGame,onResume,showToast,children}){
             const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
             const seenKey='rk-first-lesson-v1:'+user.uid;
             const [lesson,setLesson]=useState(()=>{
@@ -4631,6 +4834,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <button key={id} type="button" className={'salon-door door-'+id} onClick={()=>onGame(id)} aria-label={label}>
                         <img aria-hidden="true" alt="" className="salon-tiles" src={'assets/design/club-blue/'+(id==='rami'?'closed':'open')+'-tiles.webp'} width="430" height="265"/>
                         <span className="door-label">{label}</span><span className="door-action">בחירת שולחן <i aria-hidden="true">←</i></span></button>)}</div>
+                {onWatch && <button type="button" className="rk-watch-entry" onClick={onWatch}>
+                    <i aria-hidden="true" className="fa-regular fa-eye"/> מבט־על
+                </button>}
                 {onDemo && <button type="button" className="rk-demo-entry" onClick={onDemo}>משחקי דמו</button>}
                 <dl className="rk-facts">
                     <div className="rk-surface"><dt>שולחנות פנויים</dt><dd>{tables.length}</dd></div>
@@ -5843,6 +6049,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
            ================================================================ */
         function LobbyView({ user, onDemo, tables, tournaments, clubSettings, tab, setTab, onJoinRummy, onJoinRami, onJoinPoker, onJoinDurak, onJoinShesh, onJoinPres, onJoinYaniv, onJoinBridge, onJoinGin, onJoinTwist, onJoinOfc, onCreatePoker, showToast }) {
             const [browsing,setBrowsing] = useState(!RUMMY_ONLY);
+            const [watching,setWatching] = useState(false);
             const [showCreateRummy, setShowCreateRummy] = useState(false);
             const [rtab, setRtab] = useState('all'); // סינון רשימת שולחנות הרמיקוב לפי גודל
             const [ratab, setRatab] = useState('all'); // סינון שולחנות הרמי לפי גודל
@@ -6094,10 +6301,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             const resumeTile = t=>t.type==='rami'?onJoinRami(t):onJoinRummy(t);
             const chooseGame = game => {setTab(game);setBrowsing(true);};
+            const watchAllowed = canWatchTileTables(user, clubGames);
+            useEffect(() => { if (!watchAllowed) setWatching(false); }, [watchAllowed]);
+            if (watching && watchAllowed) return <TileTableOverview tables={clubGames} onExit={()=>setWatching(false)} />;
             return (
                 <div className="rk-page scrollable-content">
                     <div className={browsing?"rk-list-body rk-directory":"rk-list-body rk-dashboard"}>
-                        {!browsing && <RackHome user={user} onDemo={onDemo} avatar={avatarUrl(user)} version={APP_VER.toUpperCase()} level={'דרגה '+playerLevel(user.stats,user.joinedAt).level} tables={availableTileTables} mine={myTileTable} onResume={resumeTile} onGame={chooseGame} showToast={showToast}>
+                        {!browsing && <RackHome user={user} onDemo={onDemo} onWatch={watchAllowed ? ()=>setWatching(true) : undefined} avatar={avatarUrl(user)} version={APP_VER.toUpperCase()} level={'דרגה '+playerLevel(user.stats,user.joinedAt).level} tables={availableTileTables} mine={myTileTable} onResume={resumeTile} onGame={chooseGame} showToast={showToast}>
                             {bonusEnabled && <div className="flex justify-center gap-2"><BonusButton emoji="🎫" label="גירוד שבועי" readyText="גרד" lastAt={user.lastScratchAt} hours={SCR_HOURS} onClick={()=>{setScrOpen(true);setScr(null);}}/><BonusButton emoji="🎁" label="בונוס יומי" readyText="סובב" lastAt={user.lastBonusAt} hours={22} onClick={()=>{setBonusOpen(true);setBonusSpin(null);}}/></div>}
                         </RackHome>}
                         {!RUMMY_ONLY && (<div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3 mb-8 w-full">
