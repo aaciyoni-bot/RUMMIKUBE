@@ -100,7 +100,25 @@ function assertTiles(game) {
         },
         signInWithCustomToken: async (_, value) => {token = value;},
     };
-    await React.act(() => root.render(React.createElement(GuestWalletForm, {mode:'redeem', onDone:() => {done = true;}})));
+    function AccountEntry() {
+        const [mode, setMode] = React.useState('login');
+        return React.createElement(GuestWalletForm, {
+            key:mode,
+            mode,
+            onSwitch:() => setMode(mode === 'login' ? 'redeem' : 'login'),
+            onDone:() => {done = true;},
+        });
+    }
+    await React.act(() => root.render(React.createElement(AccountEntry)));
+    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'כניסה לחשבון קיים');
+    assert.ok(w.document.querySelector('.rk-auth-brand img'));
+    assert.equal(w.document.querySelector('input[name="password"]').autocomplete, 'current-password');
+    assert.equal(w.document.querySelector('input[name="code"]'), null);
+    w.document.querySelector('input[name="username"]').value = 'previous-player';
+    await click('יצירת חשבון עם קוד צ׳יפים');
+    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'יצירת חשבון עם קוד צ׳יפים');
+    assert.equal(w.document.querySelector('input[name="password"]').autocomplete, 'new-password');
+    assert.equal(w.document.querySelector('input[name="username"]').value, '');
     for (const [name,value] of Object.entries({username:'demoPlayer',password:'test-password',code:'EXAMPLE'})) {
         w.document.querySelector('input[name="'+name+'"]').value = value;
     }
@@ -109,6 +127,11 @@ function assertTiles(game) {
     assert.equal(payload.code, 'EXAMPLE');
     assert.equal(token, 'test-token');
     assert.ok(done);
+    done = false;
+    w.fb.signInWithCustomToken = async () => {throw new Error('network');};
+    await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
+    assert.match(w.document.querySelector('[role="alert"]').textContent, /קוד הצ׳יפים מומש.*כניסה עם שם משתמש/);
+    assert.equal(done, false);
     await React.act(() => root.unmount());
     w.close();
     console.log('PASS: entry without an account, both demo modes, tile conservation and voucher form.');

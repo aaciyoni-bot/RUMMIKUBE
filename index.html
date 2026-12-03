@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=229">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=230">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v229';
+        window.__APP_VER = 'v230';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3865,12 +3865,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }, [dbUser, activeClub, activeMem, currentView]);
 
             if (demoOpen && (guestOpen || dbUser)) return <DemoGames player={effUser} onBack={() => setDemoOpen(false)}/>;
-            if (walletMode && walletAvailable) return <GuestPage>
-                <GuestWalletForm mode={walletMode} signedIn={!!dbUser} onClose={() => setWalletMode(null)} onDone={result => {
+            if (walletMode && walletAvailable) return <GuestWalletForm key={walletMode}
+                mode={walletMode} signedIn={!!dbUser} onClose={() => setWalletMode(null)}
+                onSwitch={!dbUser ? () => setWalletMode(walletMode === 'login' ? 'redeem' : 'login') : undefined}
+                onDone={result => {
                     setWalletMode(null);setGuestOpen(false);
                     if (!result.alreadyRedeemed && result.amount) showToast('נוספו ' + rackAmount(result.amount) + ' צ׳יפים', 'success');
-                }}/>
-            </GuestPage>;
+                }}/>;
             if (guestOpen && !dbUser) return <GuestLobby
                 onBack={() => setGuestOpen(false)} onDemo={openDemo}
                 onRedeem={walletAvailable ? () => setWalletMode('redeem') : undefined}
@@ -4217,10 +4218,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         const walletError = error => /^(?:functions\/)?(?:invalid-argument|unauthenticated|permission-denied|failed-precondition|already-exists|not-found|resource-exhausted)$/.test(error.code || '')
             ? error.message : 'הפעולה לא הושלמה. נסו שוב בעוד רגע';
 
-        function GuestWalletForm({mode, signedIn, onClose, onDone}) {
+        function GuestWalletForm({mode, signedIn, onClose, onSwitch, onDone}) {
+            const authPage = useAuthViewport();
             const [busy, setBusy] = useState(false);
             const [error, setError] = useState('');
             const login = mode === 'login';
+            const title = login ? 'כניסה לחשבון קיים' : signedIn ? 'מימוש קוד צ׳יפים' : 'יצירת חשבון עם קוד צ׳יפים';
             const submit = async event => {
                 event.preventDefault();
                 const fields = new FormData(event.currentTarget);
@@ -4228,7 +4231,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 setError('');
                 try {
                     const result = await guestWallet({op:mode, ...Object.fromEntries(fields)});
-                    if (result.token) await window.fb.signInWithCustomToken(window.fb.auth, result.token);
+                    if (result.token) {
+                        try {
+                            await window.fb.signInWithCustomToken(window.fb.auth, result.token);
+                        } catch (err) {
+                            if (login) throw err;
+                            setError('קוד הצ׳יפים מומש, אבל החיבור לחשבון נכשל. חזרו ובחרו „כניסה עם שם משתמש” עם הפרטים שיצרתם.');
+                            return;
+                        }
+                    }
                     onDone(result);
                 } catch (err) {
                     setError(walletError(err));
@@ -4236,19 +4247,31 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     setBusy(false);
                 }
             };
-            return <form className="rk-surface rk-wallet-form" onSubmit={submit} dir="rtl">
-                <h2>{login ? 'כניסה עם שם משתמש' : 'מימוש קוד צ׳יפים'}</h2>
-                {!login && <label>קוד מהסוכן<input required name="code" dir="ltr" maxLength={40} autoCapitalize="characters" autoComplete="off"/></label>}
-                {!signedIn && <>
-                    <label>{login ? 'שם משתמש' : 'בחרו שם משתמש'}<input required name="username" dir="auto" autoCapitalize="none" minLength={3} maxLength={24} autoComplete="username"/></label>
-                    <label>{login ? 'סיסמה' : 'בחרו סיסמה של 10 תווים לפחות'}<input type="password" required name="password" dir="ltr" minLength={10} maxLength={128} autoComplete={login ? 'current-password' : 'new-password'}/></label>
-                </>}
-                {error && <p className="rk-demo-error" role="alert">{error}</p>}
-                <div className="rk-demo-actions">
-                    <button type="submit" disabled={busy} className="rk-btn rk-cyan">{busy ? 'רגע…' : login ? 'כניסה' : 'מימוש קוד'}</button>
-                    <button type="button" className="rk-btn" onClick={onClose} disabled={busy}>חזרה</button>
-                </div>
-            </form>;
+            return <div className="rk-auth-page" ref={authPage}>
+                <SignInFrame title={title}>
+                    <form className="rk-wallet-form rk-wallet-auth-form" onSubmit={submit}>
+                        {!signedIn && <p className="rk-wallet-context">{login
+                            ? 'הזינו את שם המשתמש והסיסמה שבחרתם כשיצרתם את החשבון עם קוד צ׳יפים.'
+                            : 'הזינו את קוד הצ׳יפים שקיבלתם מהסוכן ובחרו כאן שם משתמש וסיסמה לכניסות הבאות.'}</p>}
+                        {!login && <label>קוד צ׳יפים מהסוכן
+                            <small id="rk-chip-code-help">קוד חד־פעמי בן 24 תווים בארבע קבוצות.</small>
+                            <input required name="code" dir="ltr" maxLength={128} autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-describedby="rk-chip-code-help"/>
+                        </label>}
+                        {!signedIn && <>
+                            <label>{login ? 'שם משתמש' : 'בחרו שם משתמש (בלי רווחים)'}<input required name="username" dir="auto" autoCapitalize="none" minLength={3} maxLength={24} autoComplete="username"/></label>
+                            <label>{login ? 'סיסמה' : 'בחרו סיסמה של 10 תווים לפחות'}<input type="password" required name="password" dir="ltr" minLength={10} maxLength={128} autoComplete={login ? 'current-password' : 'new-password'}/></label>
+                        </>}
+                        {error && <p className="auth-error" role="alert">{error}</p>}
+                        <div className="rk-wallet-auth-actions">
+                            <button type="submit" disabled={busy} className="rk-btn rk-cyan">{busy ? 'רגע…' : login ? 'כניסה' : signedIn ? 'מימוש קוד' : 'יצירת חשבון ומימוש קוד'}</button>
+                            <button type="button" className="rk-btn" onClick={onClose} disabled={busy}>חזרה</button>
+                        </div>
+                        {onSwitch && <button type="button" className="rk-wallet-switch" onClick={onSwitch} disabled={busy}>
+                            {login ? 'יצירת חשבון עם קוד צ׳יפים' : 'כבר יש לי חשבון עם שם משתמש'}
+                        </button>}
+                    </form>
+                </SignInFrame>
+            </div>;
         }
 
         function GuestCodeIssuer() {
@@ -4270,7 +4293,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 catch {setError('אפשר לסמן ולהעתיק את הקוד ידנית');}
             };
             return <form className="rk-ui rk-surface rk-wallet-form" onSubmit={submit} dir="rtl">
-                <h2>קוד צ׳יפים לשחקן</h2>
+                <h2>הפקת קוד צ׳יפים חד־פעמי</h2>
                 <p>הקוד תקף לשבוע וניתן למימוש פעם אחת. הצ׳יפים יורדים מהיתרה שלכם בעת המימוש.</p>
                 <label>סכום צ׳יפים<input required type="number" name="amount" dir="ltr" min="0.01" max="10000000" step="0.01"/></label>
                 <button type="submit" disabled={busy} className="rk-btn rk-cyan">הפקת קוד</button>
@@ -4292,7 +4315,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <h2 id="guest-games-heading">רמי <span>ורמי הורדות</span></h2>
                             <p>כדי להצטרף לשולחן, התחברו לחשבון או ממשו קוד מהסוכן.</p>
                             {onRedeem && <button type="button" className="rk-guest-start" onClick={onRedeem}>
-                                יש לי קוד מהסוכן <span aria-hidden="true">←</span>
+                                יש לי קוד צ׳יפים <span aria-hidden="true">←</span>
                             </button>}
                         </div>
                     </section>
@@ -4316,15 +4339,22 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </GuestPage>;
         }
 
-        function RackSignIn({onGoogle,onCode,onUsername,busy,guestMode,children}){
+        function SignInFrame({title,children}){
             return <section className="rk-auth auth-card rk-ui" dir="rtl">
                 <picture className="rk-auth-brand">
                     <source media="(min-width:960px)" srcSet="assets/design/club-blue/signin-wide.webp"/>
                     <img className="rk-auth-photo" src="assets/design/club-blue/signin-phone.webp" alt="RUMMIKUBE" width="759" height="410"/>
                 </picture>
                 <div className="rk-auth-form">
-                    <h1>{guestMode?'כניסה כאורח':'התחברות'}</h1>
-                    {!guestMode && <div className="rk-auth-options">
+                    <h1>{title}</h1>
+                    {children}
+                </div>
+            </section>;
+        }
+
+        function RackSignIn({onGoogle,onCode,onUsername,busy,guestMode,children}){
+            return <SignInFrame title={guestMode?'כניסה כאורח':'התחברות'}>
+                {!guestMode && <div className="rk-auth-options">
                         <button type="button" className="rk-auth-choice rk-auth-google" onClick={onGoogle} disabled={busy}>
                             <img src="assets/design/screens/google.webp" width="25" height="25" alt=""/>
                             <span>{busy?'מתחברים…':'המשך עם Google'}</span><span aria-hidden="true">←</span>
@@ -4335,10 +4365,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         <button type="button" className="rk-auth-choice rk-auth-guest" onClick={onCode} disabled={busy}>
                             <i className="fa-solid fa-door-open" aria-hidden="true"/><span>היכנס כאורח</span><span aria-hidden="true">←</span>
                         </button>
-                    </div>}
-                    {children}
-                </div>
-            </section>;
+                </div>}
+                {children}
+            </SignInFrame>;
         }
         function AccountDeletionRequest() {
             const [step,setStep]=useState('closed');
@@ -4617,7 +4646,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return active && show ? ReactDOM.createPortal(<RackRotate onLobby={onLobby} onLandscape={()=>choose(true)} onContinue={()=>choose(false)}/>,document.body):null;
         }
 
-        function AuthView({onGuest, onUsername, initialGuestMode = false} = {}) {
+        function useAuthViewport() {
             const authPage = React.useRef(null);
             React.useLayoutEffect(() => {
                 const page = authPage.current;
@@ -4662,6 +4691,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     page.removeEventListener('focusout', schedule);
                 };
             }, []);
+            return authPage;
+        }
+
+        function AuthView({onGuest, onUsername, initialGuestMode = false} = {}) {
+            const authPage = useAuthViewport();
             const [busy, setBusy] = React.useState(false);
             const [loginErr, setLoginErr] = React.useState('');
             const [guestMode, setGuestMode] = React.useState(initialGuestMode);
@@ -7776,7 +7810,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                                     <img src={avatarUrl({ ...a, uid: a.uid })} className="w-11 h-11 rounded-xl bg-slate-800" />
                                                     <div className="min-w-0 flex-1">
                                                         <div className="text-white font-black text-sm truncate">{a.username}</div>
-                                                        <button onClick={() => copyText(a.agentCode || '', 'קוד הסוכן הועתק')} className="text-purple-300 text-xs font-black tracking-widest hover:text-purple-200" dir="ltr" title="העתק קוד">🎟️ {a.agentCode || '...'}</button>
+                                                        <button onClick={() => copyText(a.agentCode || '', 'קוד ההזמנה הועתק')} className="text-purple-300 text-xs font-black tracking-widest hover:text-purple-200" dir="rtl" title="העתק קוד הזמנה">קוד הזמנה · <bdi dir="ltr">{a.agentCode || '...'}</bdi></button>
                                                     </div>
                                                     {isOwner && (
                                                         <div className="text-left shrink-0">
