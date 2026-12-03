@@ -1,12 +1,13 @@
 "use strict";
 
 const TableClock = require("./tableClock");
+const {isVoteResult, VOTE_MS} = require("./tableClockRematch");
 const RUMMY_ENGINE = require("./rummyEngine");
 const RAMI_ENGINE = require("./ramiEngine");
 const {setTimeout: waitForSweep} = require("node:timers/promises");
 
 function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
-  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush}) {
+  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush, advanceRematch}) {
   async function advanceClockTable(ref, expected) {
     const result = await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
@@ -101,22 +102,30 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
     const skipped = new Set();
     do {
       const now = Date.now();
-      const active = await db.collection("tables").where("phase", "==", "playing").get();
+      const active = await db.collection("tables").where("phase", "in", ["playing", "showdown"]).get();
       const tasks = active.docs.flatMap(doc => {
         const table = doc.data();
+        if (skipped.has(doc.id)) return [];
+        if (advanceRematch && isVoteResult(table)) {
+          const endedAt = table.lastResults.endedAt;
+          const next = table.ramiRematch?.round === endedAt ? table.ramiRematch.nextUpdateAt : null;
+          const due = Math.min(Number(next) || endedAt + VOTE_MS, endedAt + VOTE_MS);
+          return [{doc, table, due, rematch:true}];
+        }
         const due = TableClock.deadline(table, now);
-        return due === null || skipped.has(doc.id) ? [] : [{doc, table, due}];
+        return due === null ? [] : [{doc, table, due}];
       });
       if (!tasks.length) break;
       hadTables = true;
       const due = tasks.filter(task => task.due <= now).sort((a,b) => a.due - b.due);
       for (let i = 0; i < due.length && Date.now() < end; i += 8) {
-        const results = await Promise.allSettled(due.slice(i,i+8).map(task => advanceClockTable(task.doc.ref, task.table)));
+        const results = await Promise.allSettled(due.slice(i,i+8).map(task => task.rematch
+          ? advanceRematch(task.doc.ref, task.table) : advanceClockTable(task.doc.ref, task.table)));
         results.forEach((result,index) => {
           const kind = result.status === "fulfilled" ? result.value : "failed";
           if (kind) totals[kind] = (totals[kind] || 0) + 1;
           if (kind === "failed" || kind?.startsWith("invalid")) skipped.add(due[i+index].doc.id);
-          else if (kind) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
+          else if (kind && !due[i+index].rematch) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
         });
       }
       if (Date.now() + 4000 >= end) break;

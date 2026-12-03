@@ -7,6 +7,7 @@ on:
       - '.github/workflows/deploy-table-clock.yml'
       - 'functions/tableClock*.js'
       - 'functions/tableClockWiring.patch'
+      - 'functions/ramiRematchWiring.patch'
 
 permissions:
   contents: read
@@ -25,6 +26,12 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix functions
       - run: node --test tests/*.test.cjs
+      - name: Prepare Rami rematch voting
+        run: git apply functions/ramiRematchWiring.patch
+      - name: Deploy Rami voting and leave
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkRamiRematch,functions:ramiNewRound,functions:ramiLeave --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch
