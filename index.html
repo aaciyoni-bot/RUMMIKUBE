@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v233';
+        window.__APP_VER = 'v234';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3234,6 +3234,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const openDemo = () => setDemoOpen(true);
             const [walletAvailable, setWalletAvailable] = useState(false);
             const [signupAvailable, setSignupAvailable] = useState(false);
+            const [nicknameAvailable, setNicknameAvailable] = useState(false);
+            const [guestNamingKey, setGuestNamingKey] = useState(null);
             const walletStatus = useRef(null);
             const [walletMode, setWalletMode] = useState(null);
             useEffect(() => {
@@ -3244,6 +3246,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     if (!active || !result) return;
                     setWalletAvailable(result.available === true);
                     setSignupAvailable(result.available === true && result.signup === true);
+                    setNicknameAvailable(result.available === true && result.guestNickname === true);
                 });
                 return () => {active = false;};
             }, [fbReady]);
@@ -3254,7 +3257,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     setGuestOpen(true);
                     return;
                 }
-                const result = await guestWallet({op:'deviceGuest', key:deviceGuestKey()});
+                const key = deviceGuestKey();
+                const result = await guestWallet({op:'deviceGuest', key, chooseNickname:status.guestNickname === true});
+                if (result.needsNickname) {
+                    setGuestNamingKey(key);
+                    return;
+                }
                 await window.fb.signInWithCustomToken(window.fb.auth, result.token);
             };
             const [currentView, setCurrentView] = useState('auth');
@@ -3881,6 +3889,21 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 else if (activeMem.status === 'approved' && currentView === 'pending') changeView('lobby');
             }, [dbUser, activeClub, activeMem, currentView]);
 
+            if (!dbUser && guestNamingKey) return <GuestNicknameForm
+                onBack={() => setGuestNamingKey(null)}
+                onSave={async nickname => {
+                    const result = await guestWallet({op:'deviceGuest', key:guestNamingKey, chooseNickname:true, nickname});
+                    await window.fb.signInWithCustomToken(window.fb.auth, result.token);
+                    setGuestNamingKey(null);
+                }}/>;
+            if (nicknameAvailable && dbUser?.deviceGuest && !dbUser.guestNicknameChosen
+                && dbUser.username === 'אורח ' + dbUser.uid.slice(2, 8).toUpperCase()
+                && activeMem?.status === 'approved' && ['auth','lobby'].includes(currentView)) {
+                return <GuestNicknameForm onSave={async nickname => {
+                    const {username} = await guestWallet({op:'guestNickname', nickname});
+                    setDbUser(prev => prev?.uid === dbUser.uid ? {...prev, username, guestNicknameChosen:true} : prev);
+                }}/>;
+            }
             if (demoOpen && (guestOpen || dbUser)) return <DemoGames player={effUser} onBack={() => setDemoOpen(false)}/>;
             if (walletMode && walletAvailable) return <GuestWalletForm key={walletMode}
                 mode={walletMode} signedIn={!!dbUser} onClose={() => setWalletMode(null)}
@@ -4255,6 +4278,36 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return key;
         }
 
+        function GuestNicknameForm({onSave, onBack}) {
+            const authPage = useAuthViewport();
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState('');
+            const submit = async event => {
+                event.preventDefault();
+                const nickname = new FormData(event.currentTarget).get('nickname').trim();
+                setBusy(true);
+                setError('');
+                try { await onSave(nickname); }
+                catch (err) { setError(walletError(err)); }
+                finally { setBusy(false); }
+            };
+            return <div className="rk-auth-page" ref={authPage}>
+                <SignInFrame title="בחרו שם או כינוי שחקן">
+                    <form className="rk-wallet-form rk-wallet-auth-form" onSubmit={submit}>
+                        <p className="rk-wallet-context">זה השם שיופיע בלובי ובמשחק.</p>
+                        <label>שם או כינוי
+                            <input required name="nickname" dir="auto" minLength={2} maxLength={20} autoComplete="nickname"/>
+                        </label>
+                        {error && <p className="auth-error" role="alert">{error}</p>}
+                        <div className="rk-wallet-auth-actions">
+                            <button type="submit" className="rk-btn rk-cyan" disabled={busy}>{busy ? 'מתחברים…' : 'המשך ללובי'}</button>
+                            {onBack && <button type="button" className="rk-btn" disabled={busy} onClick={onBack}>חזרה</button>}
+                        </div>
+                    </form>
+                </SignInFrame>
+            </div>;
+        }
+
         function GuestWalletForm({mode, signedIn, onClose, onSwitch, onPhone, switchToSignup, onDone}) {
             const authPage = useAuthViewport();
             const [busy, setBusy] = useState(false);
@@ -4319,7 +4372,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </div>;
         }
 
-        function GuestCodeIssuer() {
+        function GuestCodeIssuer({agent}) {
             const [result, setResult] = useState(null);
             const [error, setError] = useState('');
             const [busy, setBusy] = useState(false);
@@ -4340,6 +4393,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <form className="rk-ui rk-surface rk-wallet-form" onSubmit={submit} dir="rtl">
                 <h2>הפקת קוד צ׳יפים חד־פעמי</h2>
                 <p>הקוד תקף לשבוע וניתן למימוש פעם אחת. הצ׳יפים יורדים מהיתרה שלכם בעת המימוש.</p>
+                {agent && <p>כששחקן חדש יממש את הקוד, הוא ישויך אליכם והצ׳יפים יועברו אליו.</p>}
                 <label>סכום צ׳יפים<input required type="number" name="amount" dir="ltr" min="0.01" max="10000000" step="0.01"/></label>
                 <button type="submit" disabled={busy} className="rk-btn rk-cyan">הפקת קוד</button>
                 {result && <div className="rk-demo-actions">
@@ -7652,7 +7706,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {section==='report' && <window.RackOffice.Report/>}
                         {section==='wallet' && canUseCashier && <WalletQueue queue user={user}/>}
                         {section==='settings' && <ContactSettings/>}
-                        {section==='settings' && walletAvailable && <GuestCodeIssuer/>}
+                        {walletAvailable && (section==='settings' || (section==='cashier' && isAgentOnly)) && <GuestCodeIssuer agent={user.role===ROLES.AGENT}/>}
                         {section==='settings' && (god||isSiteOwner(user)) && <MergeAccounts members={usersList}/>}
                         {section==='settings' && <>
                         <div className="flex gap-2 flex-wrap mb-3">

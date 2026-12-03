@@ -8,7 +8,7 @@ const ReactDOM = {...require('react-dom'),...require('react-dom/client')};
 
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 const jsx = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1]
-    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
+    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
 const w = new JSDOM('<div id="root"></div>', {url:'http://localhost/', runScripts:'outside-only', pretendToBeVisual:true}).window;
 global.window = w;
 global.document = w.document;
@@ -36,7 +36,7 @@ function assertTiles(game) {
 }
 
 (async () => {
-    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
+    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
     const key = deviceGuestKey();
     assert.match(key, /^[0-9a-f]{64}$/);
     assert.equal(deviceGuestKey(), key, 'Guest identity is reused across entries on this browser');
@@ -145,6 +145,15 @@ function assertTiles(game) {
     assert.equal(payload.op, 'signup');
     assert.equal(payload.username, 'newPlayer');
     assert.ok(done);
+    let chosenNickname;
+    await React.act(() => root.render(React.createElement(GuestNicknameForm, {onSave:async name => {chosenNickname = name;}})));
+    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'בחרו שם או כינוי שחקן');
+    const nickname = w.document.querySelector('input[name="nickname"]');
+    assert.equal(w.document.querySelectorAll('input').length, 1);
+    assert.equal(nickname.autocomplete, 'nickname');
+    nickname.value = '  ג׳וני 7  ';
+    await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
+    assert.equal(chosenNickname, 'ג׳וני 7');
     await React.act(() => root.unmount());
     w.close();
     console.log('PASS: entry without an account, both demo modes, tile conservation and voucher form.');
