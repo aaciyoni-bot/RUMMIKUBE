@@ -8,7 +8,7 @@ const ReactDOM = {...require('react-dom'),...require('react-dom/client')};
 
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 const jsx = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1]
-    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
+    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
 const w = new JSDOM('<div id="root"></div>', {url:'http://localhost/', runScripts:'outside-only', pretendToBeVisual:true}).window;
 global.window = w;
 global.document = w.document;
@@ -36,7 +36,7 @@ function assertTiles(game) {
 }
 
 (async () => {
-    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
+    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
     const key = deviceGuestKey();
     assert.match(key, /^[0-9a-f]{64}$/);
     assert.equal(deviceGuestKey(), key, 'Guest identity is reused across entries on this browser');
@@ -62,7 +62,7 @@ function assertTiles(game) {
         const [screen, setScreen] = React.useState('auth');
         if (screen === 'demo') return React.createElement(DemoGames, {onBack:() => setScreen('guest')});
         if (screen === 'guest') return React.createElement(GuestLobby, {onDemo:() => setScreen('demo')});
-        return React.createElement(AuthView, {onGuest:() => setScreen('guest'), onDemo:() => setScreen('demo')});
+        return React.createElement(AuthView, {onGuest:() => setScreen('guest')});
     }
     await React.act(() => root.render(React.createElement(Entry)));
     assert.equal(button('משחקי דמו'), undefined);
@@ -93,58 +93,24 @@ function assertTiles(game) {
     assert.equal(remoteAccesses, 0, 'Practice must neither read from nor write to Firebase');
 
     let payload;
-    let token;
-    let done = false;
-    w.fb = {auth:{}, functions:{},
+    let result;
+    w.fb = {functions:{},
         httpsCallable: (_, name) => async data => {
             assert.equal(name, 'rkGuestWallet');
             payload = data;
-            return {data:{amount:25, token:'test-token'}};
+            return {data:{amount:25}};
         },
-        signInWithCustomToken: async (_, value) => {token = value;},
     };
-    function AccountEntry() {
-        const [mode, setMode] = React.useState('login');
-        return React.createElement(GuestWalletForm, {
-            key:mode,
-            mode,
-            onSwitch:() => setMode(mode === 'login' ? 'redeem' : 'login'),
-            onDone:() => {done = true;},
-        });
-    }
-    await React.act(() => root.render(React.createElement(AccountEntry)));
-    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'כניסה לחשבון קיים');
+    await React.act(() => root.render(React.createElement(GuestWalletForm, {onDone:value => {result = value;}})));
+    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'מימוש קוד צ׳יפים');
     assert.ok(w.document.querySelector('.rk-auth-brand img'));
-    assert.equal(w.document.querySelector('input[name="password"]').autocomplete, 'current-password');
-    assert.equal(w.document.querySelector('input[name="code"]'), null);
-    w.document.querySelector('input[name="username"]').value = 'previous-player';
-    await click('יצירת חשבון עם קוד צ׳יפים');
-    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'יצירת חשבון עם קוד צ׳יפים');
-    assert.equal(w.document.querySelector('input[name="password"]').autocomplete, 'new-password');
-    assert.equal(w.document.querySelector('input[name="username"]').value, '');
-    for (const [name,value] of Object.entries({username:'demoPlayer',password:'test-password',code:'EXAMPLE'})) {
-        w.document.querySelector('input[name="'+name+'"]').value = value;
-    }
+    assert.equal(w.document.querySelectorAll('input').length, 1);
+    w.document.querySelector('input[name="code"]').value = 'EXAMPLE';
     await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
-    assert.equal(payload.username, 'demoPlayer');
+    assert.equal(payload.op, 'redeem');
     assert.equal(payload.code, 'EXAMPLE');
-    assert.equal(token, 'test-token');
-    assert.ok(done);
-    done = false;
-    w.fb.signInWithCustomToken = async () => {throw new Error('network');};
-    await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
-    assert.match(w.document.querySelector('[role="alert"]').textContent, /קוד הצ׳יפים מומש.*כניסה עם שם משתמש/);
-    assert.equal(done, false);
-    w.fb.signInWithCustomToken = async (_, value) => {token = value;};
-    await React.act(() => root.render(React.createElement(GuestWalletForm, {mode:'signup', onDone:() => {done = true;}})));
-    assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'יצירת חשבון');
-    assert.equal(w.document.querySelector('input[name="code"], input[type="tel"], input[type="email"]'), null);
-    w.document.querySelector('input[name="username"]').value = 'newPlayer';
-    w.document.querySelector('input[name="password"]').value = 'test-password';
-    await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
-    assert.equal(payload.op, 'signup');
-    assert.equal(payload.username, 'newPlayer');
-    assert.ok(done);
+    assert.deepEqual(Object.keys(payload), ['op','code']);
+    assert.equal(result.amount, 25);
     let chosenNickname;
     await React.act(() => root.render(React.createElement(GuestNicknameForm, {onSave:async name => {chosenNickname = name;}})));
     assert.equal(w.document.querySelector('.rk-auth h1').textContent, 'בחרו שם או כינוי שחקן');
@@ -154,6 +120,21 @@ function assertTiles(game) {
     nickname.value = '  ג׳וני 7  ';
     await React.act(async () => w.document.querySelector('form').dispatchEvent(new w.Event('submit', {bubbles:true, cancelable:true})));
     assert.equal(chosenNickname, 'ג׳וני 7');
+    const playerId = 'G-123456789ABC';
+    const copies = [];
+    const toasts = [];
+    Object.defineProperty(w.navigator, 'clipboard', {configurable:true, value:{writeText:async value => copies.push(value)}});
+    const renderLobby = id => React.act(() => root.render(React.createElement(RackHome, {
+        user:{uid:'guest-test', username:chosenNickname, playerId:id, deviceGuest:true},
+        tables:[], showToast:(...args) => toasts.push(args),
+    })));
+    await renderLobby(playerId);
+    assert.equal(w.document.querySelector('.rk-player-id-value bdi').textContent, playerId);
+    await React.act(async () => button('העתקת מזהה שחקן').click());
+    assert.deepEqual(copies, [playerId]);
+    assert.deepEqual(toasts, [['המזהה הועתק','success']]);
+    await renderLobby('');
+    assert.equal(button('העתקת מזהה שחקן'), undefined);
     await React.act(() => root.unmount());
     w.close();
     console.log('PASS: entry without an account, both demo modes, tile conservation and voucher form.');
