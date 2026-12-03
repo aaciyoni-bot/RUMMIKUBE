@@ -6,7 +6,7 @@ const RAMI_ENGINE = require("./ramiEngine");
 const {setTimeout: waitForSweep} = require("node:timers/promises");
 
 function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
-  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, advanceRamiThrow, histPush}) {
+  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush}) {
   async function advanceClockTable(ref, expected) {
     const result = await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
@@ -68,9 +68,12 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         tx.update(ref, {deck:state.deck, discard:state.discard});
         return {kind:"closed-won", uid, out};
       }
-      const publicMove = advanceRamiThrow(table, uid, plays.dropped);
+      const prior = Object.values(players).find(p => p.recentThrows?.turn === table.turnStartedAt)?.recentThrows?.tiles;
+      const recent = prior || (table.discard || []).slice(1).slice(-6);
+      const tile = plays.dropped;
       const update = {
-        ...putHand(state.players[uid].cards), ...publicMove, deck:state.deck, discard:state.discard,
+        ...putHand(state.players[uid].cards), turnStartedAt:stamp, deck:state.deck, discard:state.discard,
+        [`players.${uid}.recentThrows`]:{turn:stamp,tiles:tile ? histPush(recent, {val:tile.val,color:tile.color}, 6) : recent},
         currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
         [`players.${uid}.missed`]:current.isBot ? 0 : (Number(current.missed) || 0) + 1,
       };
