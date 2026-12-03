@@ -37,9 +37,9 @@ const tables = [{docId:'x',type:'rami',phase:'playing',players:{me:{},p1:{},p2:{
     {docId:'closed',type:'rummikub',phase:'closed',players:{a:{}},minBuyIn:93,maxPlayers:4}];
 const noop = ()=>{};
 let resume;
-function Lobby({user}) {
+function Lobby({user,tableData=tables}) {
     const [tab,setTab]=React.useState('rami');
-    return h(w.screens.LobbyView,{user, tab,setTab,tables,tournaments:[],clubSettings:{rakePct:6},onJoinRummy:t=>resume=t.docId,onJoinRami:t=>resume=t.docId,showToast:noop});
+    return h(w.screens.LobbyView,{user, tab,setTab,tables:tableData,tournaments:[],clubSettings:{rakePct:6},onJoinRummy:t=>resume=t.docId,onJoinRami:t=>resume=t.docId,showToast:noop});
 }
 async function render(node){await React.act(async()=>root.render(node));}
 async function click(el){assert.ok(el);await React.act(async()=>el.click());}
@@ -51,10 +51,21 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
     assert.match(w.document.querySelector('#salon-playing-rami').textContent,/שולחן פעיל אחד/);
     await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');
-    assert.equal(w.document.querySelectorAll('button.rk-table-link').length,1);
-    assert.equal(w.document.querySelectorAll('.rk-active-tables div.rk-table-link').length,1);
+    assert.equal(w.document.querySelectorAll('button.rk-table-link').length,2);
+    const watchRow=w.document.querySelector('.rk-active-tables button.rk-table-link');
+    assert.ok(watchRow);
     assert.match(w.document.querySelector('.rk-active-tables').textContent,/50.00/);
     assert.doesNotMatch(body(),/91.00|שולחנות אימון|שולחן חדש/);
+    resume=undefined;
+    await click(watchRow);
+    assert.ok(w.document.querySelector('.rk-table-spectator .closed-stage'));
+    assert.equal(resume,undefined,'spectating must not invoke the seating action');
+    await click(btn('חזרה לשולחנות'));
+    await click(w.document.querySelector('.rk-active-tables button.rk-table-link'));
+    await render(h(Lobby,{user:me,tableData:tables.map(t=>t.docId==='x'?{...t,phase:'showdown'}:t)}));
+    assert.equal(w.document.querySelector('.rk-table-spectator'),null);
+    assert.equal(w.document.querySelector('.rk-active-tables'),null);
+    await render(h(Lobby,{user:me}));
     await click(btn('חזרה ללובי'));await click(btn('רמי הורדות'));assert.match(body(),/רמי הורדות/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     for(const closed of [true,false]){
         const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
