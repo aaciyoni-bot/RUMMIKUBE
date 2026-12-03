@@ -8,7 +8,7 @@ const ReactDOM = {...require('react-dom'),...require('react-dom/client')};
 
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 const jsx = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1]
-    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
+    .replace(/const root = ReactDOM.createRoot[\s\S]*$/, 'window.DemoTest={DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, TileResults, deviceGuestKey, newDemo, demoComputerTurn, validateGroup};');
 const w = new JSDOM('<div id="root"></div>', {url:'http://localhost/', runScripts:'outside-only', pretendToBeVisual:true}).window;
 global.window = w;
 global.document = w.document;
@@ -36,7 +36,7 @@ function assertTiles(game) {
 }
 
 (async () => {
-    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
+    const {DemoGames, GuestLobby, AuthView, GuestWalletForm, GuestNicknameForm, RackHome, TileResults, deviceGuestKey, newDemo, demoComputerTurn} = w.DemoTest;
     const key = deviceGuestKey();
     assert.match(key, /^[0-9a-f]{64}$/);
     assert.equal(deviceGuestKey(), key, 'Guest identity is reused across entries on this browser');
@@ -135,6 +135,26 @@ function assertTiles(game) {
     assert.deepEqual(toasts, [['המזהה הועתק','success']]);
     await renderLobby('');
     assert.equal(button('העתקת מזהה שחקן'), undefined);
+    const finishedAt = Math.max(Date.now(), Date.UTC(2026, 11, 4));
+    const votes = [];
+    w.fb.httpsCallable = (_,operation) => async data => {
+        assert.equal(operation,'rkRamiRematch');
+        votes.push(data);
+        return {data:{state:'voting',serverNow:finishedAt,voted:data.decision==='yes'}};
+    };
+    await React.act(async () => root.render(React.createElement(TileResults, {
+        table:{id:'finished',type:'rami',phase:'showdown',players:{'guest-test':{}},bank:{'guest-test':10},lastResults:{endedAt:finishedAt}},
+        uid:'guest-test',showToast:()=>{},
+    })));
+    assert.ok(button('כן, משחק נוסף'));
+    assert.ok(button('לא, סיום'));
+    await React.act(async () => button('כן, משחק נוסף').click());
+    assert.equal(votes.at(-1).tableId,'finished');
+    assert.equal(votes.at(-1).round,finishedAt);
+    assert.equal(votes.at(-1).decision,'yes');
+    assert.equal(button('כן, משחק נוסף').disabled,true);
+    await React.act(async () => button('לא, סיום').click());
+    assert.equal(votes.at(-1).decision,'no');
     await React.act(() => root.unmount());
     w.close();
     console.log('PASS: entry without an account, both demo modes, tile conservation and voucher form.');

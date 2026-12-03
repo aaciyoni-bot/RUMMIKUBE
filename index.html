@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v235';
+        window.__APP_VER = 'v236';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3977,12 +3977,65 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="rami-load-actions"><button onClick={onLeave}>חזרה ללובי</button></div>
             </div></div>;
         }
+        const RAMI_VOTE_MS = 15000;
+        const RAMI_VOTE_START = Date.parse('2026-12-03T21:10:00Z');
+        function RamiRematchVote({table,showToast}){
+            const round = table.lastResults.endedAt;
+            const deadline = round + RAMI_VOTE_MS;
+            const [clock,setClock]=useState(Date.now);
+            const [offset,setOffset]=useState(0);
+            const [voted,setVoted]=useState(false);
+            const [busy,setBusy]=useState(false);
+            const projection = table.ramiRematch?.round === round ? table.ramiRematch : null;
+            const lastSync = useRef(null);
+            const act = React.useCallback(async decision => {
+                try {
+                    const response = await window.fb.httpsCallable(window.fb.functions,'rkRamiRematch')({tableId:table.id,round,decision});
+                    const data = response.data;
+                    if (Number.isFinite(data?.serverNow)) setOffset(data.serverNow - Date.now());
+                    if (data?.voted) setVoted(true);
+                } catch (e) {
+                    if (decision !== 'sync') showToast(fnErr(e),'error');
+                }
+            },[table.id,round,showToast]);
+            useEffect(()=>{
+                const timer=setInterval(()=>setClock(Date.now()),150);
+                return ()=>clearInterval(timer);
+            },[]);
+            useEffect(()=>{
+                const target=Math.min(Number(projection?.nextUpdateAt)||deadline,deadline);
+                if (lastSync.current===null || (lastSync.current!==target && clock+offset>=target)) {
+                    lastSync.current=lastSync.current===null && clock+offset<target ? round : target;
+                    void act('sync');
+                }
+            },[clock,offset,projection?.nextUpdateAt,deadline,round,act]);
+            const remaining=Math.max(0,Math.ceil((deadline-clock-offset)/1000));
+            const choose=async decision=>{
+                setBusy(true);
+                await act(decision);
+                setBusy(false);
+            };
+            return <div className="max-w-lg mx-auto flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <p className="font-bold">משחק נוסף?</p>
+                    <p>{remaining>0 ? 'נותרו '+remaining+' שניות' : 'מעדכן את השולחן…'}
+                        {projection ? ' · '+projection.approved+' מתוך '+projection.seats+' אישרו' : ''}</p>
+                    {voted && <p role="status">אישרת. מחכים לשאר השחקנים.</p>}
+                </div>
+                <div className="flex gap-2">
+                    <button type="button" className="rk-btn rk-cyan px-4 py-2" disabled={busy || voted || !remaining} onClick={()=>choose('yes')}>כן, משחק נוסף</button>
+                    <button type="button" className="rk-btn px-4 py-2" disabled={busy || !remaining} onClick={()=>choose('no')}>לא, סיום</button>
+                </div>
+            </div>;
+        }
         function TileResults({table,uid,onLeave,showToast,onRematch,children}){
             const settled=table.lastResults || {};
             const [busy,setBusy]=useState(false);
             const pending=useRef(false);
             const member=!onRematch && table.players?.[uid] && !table.players[uid].isBot;
             const closed=table.phase==='closed';
+            const showVote=member && !closed && table.type==='rami' && !table.tournamentId
+                && Number.isSafeInteger(settled.endedAt) && settled.endedAt>=RAMI_VOTE_START && Object.hasOwn(table.bank || {},uid);
             const cashOut=async()=>{
                 if (!member || closed) {onLeave();return;}
                 if (pending.current) return;
@@ -4003,11 +4056,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         <span>{d.username}</span><b className="text-rose-300" dir="ltr">−{formatMoney(d.pay)} נק׳</b></div>)}
                 </div></div>
                 <div className="shrink-0 bg-slate-900 p-3 border-t border-white/10">
-                    <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+                    {showVote ? <RamiRematchVote key={settled.endedAt} table={table} showToast={showToast}/> : <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
                         <p role="status">{closed && member ? 'השולחן נסגר והצ׳יפים שנותרו חזרו לארנק.' : member ? 'ביציאה, הצ׳יפים שנותרו בשולחן חוזרים לארנק שלך.' : 'המשחק הסתיים.'}</p>
                         {onRematch && <button type="button" className="tile-control tile-control-primary" onClick={onRematch}>משחק חדש</button>}
                         <button className="rk-btn rk-cyan px-4 py-2" disabled={busy} onClick={cashOut}>{onRematch ? 'חזרה למשחקי דמו' : member && !closed ? 'סיום וחזרה ללובי' : 'חזרה ללובי'}</button>
-                    </div>
+                    </div>}
                 </div>
             </section>;
         }
