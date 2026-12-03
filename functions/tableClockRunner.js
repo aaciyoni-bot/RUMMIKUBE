@@ -1,0 +1,127 @@
+"use strict";
+
+const TableClock = require("./tableClock");
+const RUMMY_ENGINE = require("./rummyEngine");
+const RAMI_ENGINE = require("./ramiEngine");
+const {setTimeout: waitForSweep} = require("node:timers/promises");
+
+function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
+  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, advanceRamiThrow, histPush}) {
+  async function advanceClockTable(ref, expected) {
+    const result = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const table = snap.data();
+      const uid = table.currentTurn;
+      const now = Date.now();
+      if (uid !== expected.currentTurn || table.turnStartedAt !== expected.turnStartedAt) return null;
+      const due = TableClock.deadline(table, now);
+      if (due === null || now < due) return null;
+
+      const players = table.srvAuth ? hydratePlayers(table.players, await readHands(tx, ref.id, table.players)) : table.players;
+      const current = players[uid];
+      const rawCards = current.cards || [];
+      const deck = table.deck || [];
+      const groups = table.board || [];
+      const boardTiles = table.type === "rummikub" ? RUMMY_ENGINE.boardTiles(groups) : (table.discard || []);
+      const tiles = [...deck, ...boardTiles, ...Object.values(players).flatMap(p => (p.cards || []).filter(Boolean))];
+      if (!TableClock.inventoryIsComplete(tiles)) return {kind:"invalid-inventory"};
+      const stamp = Math.max(now, Number(table.turnStartedAt) + 1);
+      const nextSeats = Object.keys(players).sort();
+      const nextUid = nextSeats[(nextSeats.indexOf(uid) + 1) % nextSeats.length];
+      const putHand = (cards) => table.srvAuth ? writeHand(tx, ref.id, uid, cards, current.isBot) : {[ `players.${uid}.cards` ]:cards};
+
+      if (table.type === "rummikub") {
+        const move = TableClock.planOpenTurn(table, rawCards, {validateGroup, groupPoints:groupPointsSrv, firstMeldMin:RUMMY_FIRST_MELD_MIN});
+        if (!move) return {kind:"invalid-turn"};
+        if (move.kind === "won") {
+          const finalPlayers = {...players, [uid]:{...current, cards:[]}};
+          const out = await settleRummyTx(tx, ref, {...table, board:move.board, players:finalPlayers}, uid);
+          return {kind:"open-won", uid, out};
+        }
+        const passes = move.kind === "pass" ? move.emptyPasses : null;
+        const update = {
+          board:move.board, ...putHand(move.rack), turnStartedAt:stamp,
+          [`players.${uid}.missed`]:move.kind === "move" || current.isBot ? 0 : (Number(current.missed) || 0) + 1,
+          clockEmptyPasses:passes, currentTurn:nextUid, turnSnapBoard:move.board,
+          turnSnapRack:table.srvAuth ? [] : (players[nextUid].cards || []),
+        };
+        if (move.deck) update.deck = move.deck;
+        if (move.kind === "move") update[`players.${uid}.hasDropped`] = true;
+        if (move.kind === "draw") Object.assign(update, {phase:"showdown", winner:null, currentTurn:null, lastResults:{draw:true,potDraw:true,endedAt:now}});
+        tx.update(ref, update);
+        return {kind:move.kind === "draw" ? "open-draw" : "open-turn"};
+      }
+
+      if (table.settlePending && table.settlePending !== uid) return {kind:"invalid-turn"};
+      if (table.settlePending === uid) {
+        if (rawCards.filter(Boolean).length !== 14 || !RAMI_ENGINE.canGoOut(rawCards, "")) return {kind:"invalid-turn"};
+        const out = await settleRamiTx(tx, ref, {...table, players}, uid);
+        return {kind:"closed-won", uid, out};
+      }
+      // Identify the physical deck so a previous round's shuffle count cannot end this hand.
+      const deckKey = TableClock.fingerprint(tiles);
+      const reshuffles = table.clockClosedStock?.deckKey === deckKey ? Number(table.clockClosedStock.reshuffles) || 0 : 0;
+      const {state, plays} = TableClock.planClosedTurn(table, rawCards, reshuffles);
+      if (state.winner) {
+        const out = await settleRamiTx(tx, ref, {...table, ...state, players:{...players, [uid]:state.players[uid]}}, uid);
+        tx.update(ref, {deck:state.deck, discard:state.discard});
+        return {kind:"closed-won", uid, out};
+      }
+      const publicMove = advanceRamiThrow(table, uid, plays.dropped);
+      const update = {
+        ...putHand(state.players[uid].cards), ...publicMove, deck:state.deck, discard:state.discard,
+        currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
+        [`players.${uid}.missed`]:current.isBot ? 0 : (Number(current.missed) || 0) + 1,
+      };
+      if (state.reshuffles !== reshuffles) update.clockClosedStock = {deckKey, reshuffles:state.reshuffles};
+      if (plays.dropped) update[`players.${uid}.threw`] = histPush(current.threw, plays.dropped, 6);
+      if (plays.picked) update[`players.${uid}.picked`] = histPush(current.picked, plays.picked, 8);
+      if (plays.passed) update[`players.${uid}.passed`] = histPush(current.passed, plays.passed, 8);
+      if (table.freshReq) update.freshReq = null;
+      if (state.phase === "showdown") Object.assign(update, {phase:"showdown",winner:null,lastResults:{draw:true,potDraw:true,endedAt:now}});
+      tx.update(ref, update);
+      return {kind:state.phase === "showdown" ? "closed-draw" : "closed-turn"};
+    });
+    if (result?.kind === "open-won") await logRummySettle(result.out, result.uid, ref.id);
+    if (result?.kind === "closed-won") await logRamiSettle(result.out, result.uid, ref.id);
+    return result?.kind;
+  }
+
+  // Browser drivers can still move sooner. This worker applies any overdue turns even
+  // with no clients, and compares the turn snapshot again inside its transaction.
+  async function runSweep() {
+    const end = Date.now() + 48000;
+    const totals = {};
+    let hadTables = false;
+    let oldestAdvancedSeconds = 0;
+    const skipped = new Set();
+    do {
+      const now = Date.now();
+      const active = await db.collection("tables").where("phase", "==", "playing").get();
+      const tasks = active.docs.flatMap(doc => {
+        const table = doc.data();
+        const due = TableClock.deadline(table, now);
+        return due === null || skipped.has(doc.id) ? [] : [{doc, table, due}];
+      });
+      if (!tasks.length) break;
+      hadTables = true;
+      const due = tasks.filter(task => task.due <= now).sort((a,b) => a.due - b.due);
+      for (let i = 0; i < due.length && Date.now() < end; i += 8) {
+        const results = await Promise.allSettled(due.slice(i,i+8).map(task => advanceClockTable(task.doc.ref, task.table)));
+        results.forEach((result,index) => {
+          const kind = result.status === "fulfilled" ? result.value : "failed";
+          if (kind) totals[kind] = (totals[kind] || 0) + 1;
+          if (kind === "failed" || kind?.startsWith("invalid")) skipped.add(due[i+index].doc.id);
+          else if (kind) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
+        });
+      }
+      if (Date.now() + 4000 >= end) break;
+      await waitForSweep(4000);
+    } while (Date.now() < end);
+    if (hadTables) console.info("table-clock sweep", {totals, oldestAdvancedSeconds});
+  }
+  return {advanceClockTable, runSweep};
+}
+
+module.exports = {createTableClock};
