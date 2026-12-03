@@ -74,7 +74,11 @@ test('agent code moves chips at most once and opens a returning account without 
 
     const guestCode = await request('issue', {amount:25}, 'agent');
     const credentials = {username:'שחקן_דמו', password:'long-test-password'};
-    const registered = await request('redeem', {...credentials, code:guestCode.code});
+    await assert.rejects(request('redeem', {...credentials, code:'AG7K2P'}), {
+        code:'invalid-argument', message:/קוד הזמנה/,
+    });
+    const pasted = '\u200f' + guestCode.code.toLowerCase().replaceAll('-', '‑') + '\u2069';
+    const registered = await request('redeem', {...credentials, code:pasted});
     const uid = registered.token.slice('token:'.length);
     assert.equal(db.values.get('users/'+uid).phone, undefined);
     assert.equal(db.values.get('users/'+uid).isGuest, true);

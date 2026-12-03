@@ -92,8 +92,13 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
     }
 
     async function redeem(input, signedInUid, at) {
-        const code = typeof input.code === "string" ? input.code.replace(/[\s-]+/g, "").toUpperCase() : "";
-        if (!/^[0-9A-F]{24}$/.test(code)) fail("invalid-argument", "בדקו שקוד הצ׳יפים הוזן במלואו");
+        const code = typeof input.code === "string"
+            ? input.code.normalize("NFKC").replace(/[\s\p{Dash_Punctuation}\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\u2212]+/gu, "").toUpperCase()
+            : "";
+        if (/^AG[A-Z0-9]{4}$/.test(code)) {
+            fail("invalid-argument", "זה קוד הזמנה. למימוש צ׳יפים בקשו מהסוכן קוד צ׳יפים בן 24 תווים");
+        }
+        if (!/^[0-9A-F]{24}$/.test(code)) fail("invalid-argument", "הדביקו את קוד הצ׳יפים המלא בן 24 התווים שקיבלתם");
         const voucherRef = privateRef("vouchers", hash(code));
         const signup = signedInUid ? null : credentials(input);
         const voucher = read(await voucherRef.get());
