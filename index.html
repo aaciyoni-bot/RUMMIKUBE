@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=228">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=229">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v228';
+        window.__APP_VER = 'v229';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3864,7 +3864,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 else if (activeMem.status === 'approved' && currentView === 'pending') changeView('lobby');
             }, [dbUser, activeClub, activeMem, currentView]);
 
-            if (demoOpen) return <DemoGames onBack={() => setDemoOpen(false)}/>;
+            if (demoOpen && (guestOpen || dbUser)) return <DemoGames player={effUser} onBack={() => setDemoOpen(false)}/>;
             if (walletMode && walletAvailable) return <GuestPage>
                 <GuestWalletForm mode={walletMode} signedIn={!!dbUser} onClose={() => setWalletMode(null)} onDone={result => {
                     setWalletMode(null);setGuestOpen(false);
@@ -3876,7 +3876,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 onRedeem={walletAvailable ? () => setWalletMode('redeem') : undefined}
                 onLogin={walletAvailable ? () => setWalletMode('login') : undefined}
                 onPhone={fbReady ? () => {setGuestOpen(false);setLegacyGuest(true);} : undefined}/>;
-            if (!fbReady) return <><RackConnect/><button type="button" className="rk-btn rk-demo-while-loading" onClick={openDemo}>משחקי דמו</button></>;
+            if (!fbReady) return <RackConnect/>;
 
             const inTable = ['rummy-table', 'rami-table', 'poker-table', 'durak-table', 'shesh-table', 'president-table', 'yaniv-table', 'bridge-table', 'gin-table', 'twist-table', 'ofc-table'].includes(currentView);
 
@@ -3953,7 +3953,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     , document.body)}
                     <main className="flex-1 overflow-hidden relative z-0">
                         {reviewCode && dbUser && <RequestReview code={reviewCode} onClose={()=>{setReviewCode(null);const url=new URL(location.href);url.searchParams.delete("request");history.replaceState(history.state,"",url);}}/>}
-                        {currentView === 'auth' && <AuthView initialGuestMode={legacyGuest} onGuest={() => {setLegacyGuest(false);setGuestOpen(true);}} onDemo={openDemo}/>}
+                        {currentView === 'auth' && <AuthView initialGuestMode={legacyGuest} onGuest={() => {setLegacyGuest(false);setGuestOpen(true);}}
+                            onUsername={walletAvailable ? () => setWalletMode('login') : undefined}/>}
                         {currentView === 'clubs' && dbUser && <ClubsView user={dbUser} clubs={clubsList} myMems={myMems} onEnter={enterClub} showToast={showToast} />}
                         {currentView === 'pending' && <PendingView user={effUser} clubName={activeClub?.name} status={(activeMem && typeof activeMem === 'object') ? activeMem.status : 'pending'} onBack={leaveToClubs} />}
                         {currentView === 'lobby' && activeClub && <LobbyView key={lobbyVisit} onDemo={openDemo} user={effUser} tables={tablesDB} tournaments={toursDB} clubSettings={clubSettings} tab={lobbyTab} setTab={setLobbyTab} onJoinRummy={(t) => enterTileTable('rummy-table', t)} onJoinRami={(t) => enterTileTable('rami-table', t)} onJoinPoker={(t) => changeView('poker-table', t)} onJoinDurak={(t) => changeView('durak-table', t)} onJoinShesh={(t) => changeView('shesh-table', t)} onJoinPres={(t) => changeView('president-table', t)} onJoinYaniv={(t) => changeView('yaniv-table', t)} onJoinBridge={(t) => changeView('bridge-table', t)} onJoinGin={(t) => changeView('gin-table', t)} onJoinTwist={(t) => changeView('twist-table', t)} onJoinOfc={(t) => changeView('ofc-table', t)} onCreatePoker={() => changeView('poker-create')} showToast={showToast} />}
@@ -3995,11 +3996,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="rami-load-actions"><button onClick={onLeave}>חזרה ללובי</button></div>
             </div></div>;
         }
-        function TileResults({table,uid,onLeave,showToast,children}){
+        function TileResults({table,uid,onLeave,showToast,onRematch,children}){
             const settled=table.lastResults || {};
             const [busy,setBusy]=useState(false);
             const pending=useRef(false);
-            const member=table.players?.[uid] && !table.players[uid].isBot;
+            const member=!onRematch && table.players?.[uid] && !table.players[uid].isBot;
             const closed=table.phase==='closed';
             const cashOut=async()=>{
                 if (!member || closed) {onLeave();return;}
@@ -4015,7 +4016,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <section className="tile-round-results absolute inset-0 z-50 flex flex-col bg-slate-950 text-slate-100" dir="rtl" aria-label="תוצאות המשחק">
                 <div className="flex-1 overflow-y-auto p-4"><div className="tile-score-sheet max-w-lg mx-auto">
                     <h2 className="text-2xl font-black text-center mb-2">{winner ? '🏆 '+winner+' ניצח במשחק' : settled.draw ? 'המשחק הסתיים בתיקו' : 'המשחק הסתיים'}</h2>
-                    {winner && <p className="text-center text-emerald-400 font-bold mb-3">זכייה: {formatMoney(settled.winnerProfit || 0)} נק׳</p>}
+                    {winner && !onRematch && <p className="text-center text-emerald-400 font-bold mb-3">זכייה: {formatMoney(settled.winnerProfit || 0)} נק׳</p>}
                     {children}
                     {Object.entries(settled.details||{}).map(([u,d])=><div key={u} className="rk-result-row flex justify-between bg-slate-900 rounded-xl px-3 py-2 mb-1">
                         <span>{d.username}</span><b className="text-rose-300" dir="ltr">−{formatMoney(d.pay)} נק׳</b></div>)}
@@ -4023,7 +4024,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div className="shrink-0 bg-slate-900 p-3 border-t border-white/10">
                     <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
                         <p role="status">{closed && member ? 'השולחן נסגר והצ׳יפים שנותרו חזרו לארנק.' : member ? 'ביציאה, הצ׳יפים שנותרו בשולחן חוזרים לארנק שלך.' : 'המשחק הסתיים.'}</p>
-                        <button className="rk-btn rk-cyan px-4 py-2" disabled={busy} onClick={cashOut}>{member && !closed ? 'סיום וחזרה ללובי' : 'חזרה ללובי'}</button>
+                        {onRematch && <button type="button" className="tile-control tile-control-primary" onClick={onRematch}>משחק חדש</button>}
+                        <button className="rk-btn rk-cyan px-4 py-2" disabled={busy} onClick={cashOut}>{onRematch ? 'חזרה למשחקי דמו' : member && !closed ? 'סיום וחזרה ללובי' : 'חזרה ללובי'}</button>
                     </div>
                 </div>
             </section>;
@@ -4036,19 +4038,19 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         }
         const DEMO_NAMES = ['אתם', 'מחשב 1', 'מחשב 2', 'מחשב 3'];
         const DEMO_MODES = [['closed', 'רמי'], ['open', 'רמי הורדות']];
-        const DEMO_COLORS = {'#ef4444':'אדום','#3b82f6':'כחול','#f59e0b':'כתום','#0c1322':'שחור'};
 
         function newDemo(mode, deck = generateDeck()) {
             const stock = [...deck];
             const racks = DEMO_NAMES.map(() => stock.splice(0, 14));
             return {mode, racks, stock, pile: mode === 'closed' ? [stock.pop()] : [],
                 turn: 0, drawn: false, board: [], opened: DEMO_NAMES.map(() => false),
-                winner: null, finished: false, reshuffles: 0};
+                winner: null, finished: false, reshuffles: 0, turnStartedAt:Date.now()};
         }
 
         function nextDemoTurn(game, winner = null) {
             return {...game, winner, finished: winner !== null,
-                turn: (game.turn + 1) % game.racks.length, drawn: false};
+                turn: (game.turn + 1) % game.racks.length, drawn: false,
+                turnStartedAt:Math.max(Date.now(), game.turnStartedAt + 1)};
         }
 
         function demoRack(game, rack) {
@@ -4124,114 +4126,60 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return placed.size ? demoPlace(game, rack.filter(tile => !placed.has(tile.id)), board) : demoDraw(game);
         }
 
-        function DemoTile({tile, selected = false, onClick}) {
-            const name = tile.val === '☻' ? 'ג׳וקר' : tile.val + ' ' + DEMO_COLORS[tile.color];
-            const props = {className:'rk-demo-tile', style:{color:inkOf(tile.color)}};
-            return onClick
-                ? <button type="button" {...props} onClick={onClick} aria-pressed={selected} aria-label={name}>{tile.val}</button>
-                : <span {...props} aria-label={name}>{tile.val}</span>;
-        }
+        const PRACTICE_TABLE = 'local-practice';
+        const practiceSeat = index => 'practice-' + index;
 
-        function DemoTable({mode, onBack}) {
+        function DemoTable({mode, onBack, player}) {
             const [game, setGame] = useState(() => newDemo(mode));
-            const [selected, setSelected] = useState([]);
-            const [draft, setDraft] = useState(null);
             const [error, setError] = useState('');
-            const turn = game.turn === 0 && !game.finished;
-            const open = mode === 'open';
-            const rack = draft?.rack || game.racks[0];
-            const board = draft?.board || game.board;
-            const opened = game.opened[0];
-            const top = game.pile.at(-1);
+            const user = useMemo(() => ({
+                uid:practiceSeat(0), username:player?.username || DEMO_NAMES[0],
+                photo:player ? avatarUrl(player) : '', role:ROLES.PLAYER,
+            }), [player]);
             useEffect(() => {
                 if (game.finished || game.turn === 0) return;
-                const wait = setTimeout(() => setGame(current => current === game ? demoComputerTurn(current) : current), 450);
+                const wait = setTimeout(() => setGame(current => current === game ? demoComputerTurn(current) : current), 650);
                 return () => clearTimeout(wait);
             }, [game]);
-            const resetDraft = () => {setDraft(null);setSelected([]);setError('');};
-            const advance = next => {setGame(next);resetDraft();};
-            const select = tile => {
-                setError('');
-                setSelected(ids => ids.includes(tile.id) ? ids.filter(id => id !== tile.id) : open ? [...ids, tile.id] : [tile.id]);
+            useEffect(() => {
+                if (!error) return;
+                const timer = setTimeout(() => setError(''), 4000);
+                return () => clearTimeout(timer);
+            }, [error]);
+            const table = useMemo(() => ({
+                id:PRACTICE_TABLE, type:mode === 'open' ? 'rummikub' : 'rami',
+                phase:game.finished ? 'showdown' : 'playing', currentTurn:game.finished ? null : practiceSeat(game.turn),
+                turnStartedAt:game.turnStartedAt, turnPhase:game.drawn ? 'discard' : 'draw',
+                deck:game.stock, discard:game.pile, board:game.board,
+                players:Object.fromEntries(game.racks.map((cards,index) => [
+                    practiceSeat(index), {username:index ? DEMO_NAMES[index] : user.username, isBot:index > 0,
+                        photo:index ? '' : user.photo, cards, hasDropped:game.opened[index]},
+                ])),
+                winner:game.winner === null ? null : practiceSeat(game.winner),
+                lastResults:game.finished && game.winner === null ? {draw:true} : undefined,
+            }), [game, mode, user]);
+            const play = action => setGame(current => {
+                if (current !== game || current.finished || current.turn !== 0) return current;
+                return action(current);
+            });
+            const practice = {
+                table,
+                draw: (fromDeck = true) => play(current => demoDraw(current, fromDeck ? 'stock' : 'pile')),
+                discard: id => play(current => demoDiscard(current, current.racks[0].find(tile => tile.id === id))),
+                move: (board, rack) => play(current => demoPlace(current, rack.filter(Boolean), board)),
+                replay: () => {setGame(newDemo(mode));setError('');},
             };
-            const place = target => {
-                const pick = new Set(selected);
-                const moving = [...rack, ...board.flatMap(group => group.tiles)].filter(tile => pick.has(tile.id));
-                if (!moving.length) return;
-                if (target?.tiles.some(tile => pick.has(tile.id))) {
-                    setError('בחרו סדרה אחרת להוספת האבנים');return;
-                }
-                const groups = board.map(group => ({...group, tiles: group.tiles.filter(tile => !pick.has(tile.id))}));
-                if (target) {
-                    const group = groups.find(group => group.id === target.id);
-                    group.tiles = autoSortRun([...group.tiles, ...moving]);
-                } else {
-                    groups.push(demoGroup(moving));
-                }
-                const next = {rack:rack.filter(tile => !pick.has(tile.id)), board:groups.filter(group => group.tiles.length)};
-                setDraft(next);
-                setSelected([]);
-                setError('');
-                if (!next.rack.length) finishOpen(next.rack, next.board);
-            };
-            const finishOpen = (nextRack = rack, nextBoard = board) => {
-                if (nextRack.length === game.racks[0].length) {
-                    setError('צריך להניח לפחות אבן אחת מהמגש');return;
-                }
-                if (!nextBoard.every(group => validateGroup(group.tiles))) {
-                    setError('בסיום התור כל הסדרות על השולחן צריכות להיות חוקיות');return;
-                }
-                if (!opened && nextBoard.slice(game.board.length).reduce((sum, group) => sum + groupPoints(group.tiles), 0) < FIRST_MELD_MIN) {
-                    setError('הורדה ראשונה דורשת לפחות 30 נקודות מהמגש');return;
-                }
-                advance(demoPlace(game, nextRack, nextBoard));
-            };
-            const status = game.finished
-                ? game.winner === null ? 'המשחק הסתיים בתיקו' : game.winner === 0 ? 'ניצחתם!' : DEMO_NAMES[game.winner] + ' ניצח'
-                : turn ? 'התור שלכם' : 'תור ' + DEMO_NAMES[game.turn];
-            return <main className="rk-ui rk-demo rk-demo-table" dir="rtl">
-                <header className="rk-demo-head">
-                    <button type="button" className="rk-btn" onClick={onBack}>חזרה למשחקי דמו</button>
-                    <h1>{DEMO_MODES.find(([id]) => id === mode)[1]}</h1>
-                    <button type="button" className="rk-btn" onClick={() => advance(newDemo(mode))}>משחק חדש</button>
+            const Table = mode === 'open' ? RummyTable : RamiTable;
+            return <main className="rk-practice" dir="rtl">
+                <header className="rk-lobby-nav">
+                    <button type="button" className="rk-lobby-link" onClick={onBack}><span aria-hidden="true">→</span> חזרה למשחקי דמו</button>
+                    <TableTopTools mode={mode === 'open' ? 'רמי הורדות · דמו' : 'רמי · דמו'}/>
                 </header>
-                <p className="rk-demo-status" role="status">{status}</p>
-                <ul className="rk-demo-opponents">{DEMO_NAMES.slice(1).map((name, i) =>
-                    <li key={name} className={game.turn === i + 1 && !game.finished ? 'is-turn' : ''}>{name}<strong>{game.racks[i + 1].length} אבנים</strong></li>)}</ul>
-                <section className="rk-demo-board" aria-label="שולחן המשחק">
-                    {open ? <>
-                        {board.length === 0 && <p>הסדרות יופיעו כאן</p>}
-                        {board.map((group, index) => {
-                            const edit = turn && (opened || index >= game.board.length);
-                            return <div key={group.id} className="rk-demo-group" data-invalid={!validateGroup(group.tiles)}>
-                                <div className="rk-demo-tiles">{group.tiles.map(tile => <DemoTile key={tile.id} tile={tile}
-                                    selected={selected.includes(tile.id)} onClick={edit ? () => select(tile) : undefined}/>)}</div>
-                                {edit && selected.length > 0 && !group.tiles.some(tile => selected.includes(tile.id)) &&
-                                    <button type="button" className="rk-demo-add" onClick={() => place(group)}>הוספה לסדרה</button>}
-                            </div>;
-                        })}
-                    </> : <div className="rk-demo-pile">{top && <DemoTile tile={top}/>}<span>אבן אחרונה בערימת הזריקות</span></div>}
-                </section>
-                <section className="rk-demo-rack" aria-label="המגש שלכם">
-                    <h2>המגש שלכם</h2>
-                    <div className="rk-demo-tiles">{rack.map(tile => <DemoTile key={tile.id} tile={tile}
-                        selected={selected.includes(tile.id)} onClick={turn ? () => select(tile) : undefined}/>)}</div>
-                </section>
-                {error && <p className="rk-demo-error" role="alert">{error}</p>}
-                {turn && <div className="rk-demo-actions">
-                    {(open ? !draft : !game.drawn) &&
-                        <button type="button" className="rk-btn rk-cyan" onClick={() => advance(demoDraw(game))}>משיכת אבן</button>}
-                    {!open && !game.drawn && top &&
-                        <button type="button" className="rk-btn" onClick={() => advance(demoDraw(game, 'pile'))}>לקיחה מהזריקה</button>}
-                    {!open && game.drawn &&
-                        <button type="button" disabled={!selected.length} className="rk-btn rk-cyan" onClick={() =>
-                            advance(demoDiscard(game, rack.find(tile => tile.id === selected[0])))}>זריקת האבן</button>}
-                    {open && <button type="button" className="rk-btn rk-cyan" disabled={!selected.length} onClick={() => place(null)}>הנחת סדרה</button>}
-                    {open && draft && <>
-                        <button type="button" className="rk-btn" onClick={() => finishOpen()}>סיום תור</button>
-                        <button type="button" className="rk-btn" onClick={resetDraft}>ביטול מהלכי התור</button>
-                    </>}
-                </div>}
+                <div className="rk-practice-surface">
+                    <Table tableDocId={PRACTICE_TABLE} practice={practice} user={user} onLeave={onBack}
+                        showToast={(message, kind) => {if (kind === 'error') setError(message);}}/>
+                    {error && <p className="rk-practice-error" role="alert">{error}</p>}
+                </div>
             </main>;
         }
 
@@ -4249,9 +4197,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </main>;
         }
 
-        function DemoGames({onBack}) {
+        function DemoGames({onBack, player}) {
             const [mode, setMode] = useState(null);
-            if (mode) return <DemoTable key={mode} mode={mode} onBack={() => setMode(null)}/>;
+            if (mode) return <DemoTable key={mode} mode={mode} player={player} onBack={() => setMode(null)}/>;
             return <GuestPage onBack={onBack} backLabel="חזרה למסך הראשי">
                 <div className="rk-guest-title">
                     <h1>משחקי דמו</h1>
@@ -4368,7 +4316,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </GuestPage>;
         }
 
-        function RackSignIn({onGoogle,onCode,onDemo,busy,guestMode,children}){
+        function RackSignIn({onGoogle,onCode,onUsername,busy,guestMode,children}){
             return <section className="rk-auth auth-card rk-ui" dir="rtl">
                 <picture className="rk-auth-brand">
                     <source media="(min-width:960px)" srcSet="assets/design/club-blue/signin-wide.webp"/>
@@ -4376,12 +4324,18 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 </picture>
                 <div className="rk-auth-form">
                     <h1>{guestMode?'כניסה כאורח':'התחברות'}</h1>
-                    {!guestMode && <>
-                        <button type="button" className="rk-btn rk-cyan" onClick={onGoogle} disabled={busy}><img src="assets/design/screens/google.webp" width="31" height="31" alt=""/>{busy?'מתחברים…':'המשך עם Google'}</button>
-                        <div className="rk-divider">או</div>
-                        <button type="button" className="rk-btn" onClick={onCode}><i className="fa-solid fa-user" aria-hidden="true"/>היכנס כאורח</button>
-                        {onDemo && <button type="button" className="rk-demo-entry" onClick={onDemo}>משחקי דמו</button>}
-                    </>}
+                    {!guestMode && <div className="rk-auth-options">
+                        <button type="button" className="rk-auth-choice rk-auth-google" onClick={onGoogle} disabled={busy}>
+                            <img src="assets/design/screens/google.webp" width="25" height="25" alt=""/>
+                            <span>{busy?'מתחברים…':'המשך עם Google'}</span><span aria-hidden="true">←</span>
+                        </button>
+                        {onUsername && <button type="button" className="rk-auth-choice" onClick={onUsername} disabled={busy}>
+                            <i className="fa-solid fa-user" aria-hidden="true"/><span>כניסה עם שם משתמש</span><span aria-hidden="true">←</span>
+                        </button>}
+                        <button type="button" className="rk-auth-choice rk-auth-guest" onClick={onCode} disabled={busy}>
+                            <i className="fa-solid fa-door-open" aria-hidden="true"/><span>היכנס כאורח</span><span aria-hidden="true">←</span>
+                        </button>
+                    </div>}
                     {children}
                 </div>
             </section>;
@@ -4663,7 +4617,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return active && show ? ReactDOM.createPortal(<RackRotate onLobby={onLobby} onLandscape={()=>choose(true)} onContinue={()=>choose(false)}/>,document.body):null;
         }
 
-        function AuthView({onGuest, onDemo, initialGuestMode = false} = {}) {
+        function AuthView({onGuest, onUsername, initialGuestMode = false} = {}) {
             const authPage = React.useRef(null);
             React.useLayoutEffect(() => {
                 const page = authPage.current;
@@ -4834,7 +4788,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } finally { setBusy(false); }
             };
             return (
-                <div className="rk-auth-page" ref={authPage}><RackSignIn onGoogle={doLogin} busy={busy} guestMode={guestMode} onDemo={onDemo} onCode={!guestMode?(onGuest || (()=>{setGuestMode(true);setLoginErr('');})):null}>
+                <div className="rk-auth-page" ref={authPage}><RackSignIn onGoogle={doLogin} busy={busy} guestMode={guestMode} onUsername={onUsername} onCode={!guestMode?(onGuest || (()=>{setGuestMode(true);setLoginErr('');})):null}>
                         {!guestMode ? null
                              : (otpStep ? <div className="space-y-2">
                                 <label>קוד האימות שנשלח ל־<bdi>{gNum}</bdi><input dir="ltr" autoComplete="one-time-code" aria-label="קוד אימות ב־SMS" inputMode="numeric" maxLength="6" value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,''))}/></label>
@@ -8066,10 +8020,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return Math.max(Number(seat?.missed) || 0, localMisses) >= 2 ? 10 : Number(table?.turnSeconds) || TURN_SECONDS;
         }
 
-        function RummyTable({ tableDocId, user, clubSettings, onLeave, showToast }) {
-            const [tableState, setTableState] = useState(null);
+        function RummyTable({ tableDocId, user, clubSettings, onLeave, showToast, practice }) {
+            const [remoteTable, setTableState] = useState(null);
+            const tableState = practice?.table || remoteTable;
             const orientationDialog = useTableOrientation(tableState,tableDocId,onLeave);
-            const [loading, setLoading] = useState(true);
+            const [remoteLoading, setLoading] = useState(true);
+            const loading = !practice && remoteLoading;
             const [godOpen, setGodOpen] = useState(false);
 
             const [rack, setRack] = useState(Array(28).fill(null));
@@ -8126,7 +8082,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const fnErr = (e) => (e && e.message && !/internal|deadline|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה, נסה שוב";
             const liveRef = useRef(null);
             useEffect(() => { liveRef.current = tableState; }, [tableState]);
-            const isGod = isGodUser(user);
+            const isGod = !practice && isGodUser(user);
             const me = tableState?.players?.[user.uid];
             const hasDropped = !!me?.hasDropped;
             const rakeFrac = ((clubSettings?.rakePct ?? DEFAULT_RAKE_PCT) / 100);
@@ -8220,8 +8176,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                הטאב, הבוטים ממשיכים לזוז ולא נתקע המשחק. הצטרפות-בוטים אוטומטית (בשלב
                ההמתנה) מתוזמנת בשרת. */
             const rkSeatedHumans = tableState ? Object.keys(tableState.players || {}).filter(u => tableState.players[u] && !tableState.players[u].isBot).sort() : [];
-            const rkCanBank = isGodUser(user);
-            const rkIsBotDriver = !!(tableState && (user.uid === rkSeatedHumans[0] || (rkCanBank && rkSeatedHumans.length === 0)));
+            const rkCanBank = isGod;
+            const rkIsBotDriver = !practice && !!(tableState && (user.uid === rkSeatedHumans[0] || (rkCanBank && rkSeatedHumans.length === 0)));
             useEffect(() => {
                 if (!rkIsBotDriver || !tableState || tableState.phase === 'showdown') return;
                 ensureBotBank(); // קופת הבוטים קיימת לפני שהם משחקים על כסף
@@ -8408,7 +8364,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                ומעביר הלאה. הטרנזקציה בודקת שוב את הזמן, כך שכמה משחררים
                במקביל בטוחים - הראשון מנצח והשאר נסוגים. */
             useEffect(() => {
-                if (tableState?.phase !== 'playing' || !tableState?.turnStartedAt) return;
+                if (practice || tableState?.phase !== 'playing' || !tableState?.turnStartedAt) return;
                 const iv = setInterval(async () => {
                     const live = liveRef.current;
                     if (!live || live.phase !== 'playing' || !live.turnStartedAt) return;
@@ -8452,7 +8408,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
             /* ---------- סנכרון מ-Firebase ---------- */
             useEffect(() => {
-                if(!tableDocId) return;
+                if (practice || !tableDocId) return;
                 const unsub = window.fb.onSnapshot(window.fb.doc(window.fb.db, "tables", tableDocId), doc => {
                     if(doc.exists()) { setTableState({id: doc.id, ...doc.data()}); setLoading(false); }
                     else { showToast("השולחן נסגר", "error"); onLeave(); }
@@ -8799,6 +8755,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         return;
                     }
 
+                    if (practice) return;
                     if (tableState?.id && isMyTurn && !srvAuth) {
                         // srvAuth: הסידור נשאר מקומי עד ה"סיום תור" (rummyMoveSrv). אין כתיבה מיָדִית.
                         try {
@@ -8911,8 +8868,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const syncRack = (newRack) => {
                 if (newRack.some((t,i) => t?.id !== rack[i]?.id)) playSnd('placeGroup');
                 setRack(newRack);
-                // srvAuth: המגש פרטי — סידור מקומי בלבד, בלי כתיבה לשרת.
-                if (srvAuth) return;
+                // סידור המגש נשאר מקומי במצב שרת-מלא ובדמו.
+                if (practice || srvAuth) return;
                 try { window.fb.updateDoc(window.fb.doc(window.fb.db, "tables", tableState.id), { [`players.${user.uid}.cards`]: newRack }); } catch(e){}
             };
 
@@ -8953,7 +8910,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     return 0;
                 });
                 setBoard(arranged);
-                if (!srvAuth && tableState?.currentTurn === user.uid) {
+                if (!practice && !srvAuth && tableState?.currentTurn === user.uid) {
                     try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "tables", tableState.id), { board: arranged }); } catch(e){}
                 }
             };
@@ -8962,8 +8919,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (tableState?.currentTurn !== user.uid) return;
                 setBoard(startTurnBoard);
                 setRack(startTurnRack);
-                // srvAuth: לא בוצעה שום כתיבה מיָדִית בתור, אז "בטל" הוא איפוס-מקומי בלבד.
-                if (srvAuth) return;
+                // בדמו ובמצב שרת-מלא "בטל" מחזיר רק את הסידור המקומי.
+                if (practice || srvAuth) return;
                 try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "tables", tableState.id), { board: startTurnBoard, [`players.${user.uid}.cards`]: startTurnRack }); } catch(e){}
             };
 
@@ -8998,6 +8955,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const drawAndPass = async (isTimeout = false) => {
                 if (tableState?.currentTurn !== user.uid || tableState.phase !== 'playing') return;
                 if (!isTimeout) turnActedRef.current = tableState.turnStartedAt; // די לטיקים
+                if (practice) {practice.draw();return;}
                 if (srvAuth) {
                     const missed = Math.max(Number(me?.missed) || 0, idleRef.current.count);
                     await callFn('rummyDrawSrv', {tableId:tableState.id, timeout:isTimeout, expectedTurn:tableState.turnStartedAt});
@@ -9115,6 +9073,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 return null;
             };
             const submitBoard = async (playedBoard = board, remainingRack = rack) => {
+                if (practice) {practice.move(playedBoard, remainingRack);playSnd('check');return;}
                 const activeRackCount = remainingRack.filter(Boolean).length;
                 if (srvAuth) {
                     // מצב שרת-מלא: השרת מאמת את המהלך (שימור-אבנים, קבוצות, הורדה-ראשונה) ומחייב.
@@ -9263,7 +9222,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const results = tableState.lastResults;
             if (!tableState.tournamentId && !isSeated && !tileSeatAvailable(tableState)) return <TileUnavailable onLeave={onLeave}/>;
             if (!tableState.tournamentId && (isShowdown || tableState.phase==='closed')) {
-                return <TileResults table={tableState} uid={user.uid} onLeave={onLeave} showToast={showToast}>
+                return <TileResults table={tableState} uid={user.uid} onLeave={onLeave} showToast={showToast} onRematch={practice?.replay}>
                     {!!tableState.board?.length && <div className="rami-rack-frame rounded-2xl p-3 flex flex-wrap justify-center gap-3" dir="ltr" aria-label="הלוח בסיום המשחק">
                         {tableState.board.map((g,i)=><div key={g.id || i} className="flex gap-1">
                             {(g.tiles||[]).map(tile=><RamiTile key={tile.id} tile={tile} board sm />)}
@@ -9339,7 +9298,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
                     {/* יריבים — כולם נראים בלי גלילה: הפודים מתפזרים על כל גובה העמודה */}
                     <div className="rummikub-opponents w-full sm:w-32 bg-slate-900 border-b sm:border-b-0 sm:border-l border-slate-800 flex flex-row sm:flex-col items-center px-2 py-1 sm:px-0 sm:py-2 gap-1.5 sm:gap-0 z-20 shrink-0">
-                        <button onClick={onLeave} className="px-3 py-1 bg-slate-800 rounded-lg text-slate-400 font-bold border border-slate-700 text-xs hover:text-white transition-colors shrink-0">חזרה ללובי</button>
+                        {!practice && <button onClick={onLeave} className="px-3 py-1 bg-slate-800 rounded-lg text-slate-400 font-bold border border-slate-700 text-xs hover:text-white transition-colors shrink-0">חזרה ללובי</button>}
                         <div className="flex-1 min-h-0 min-w-0 w-auto sm:w-full flex flex-row sm:flex-col items-center justify-start sm:justify-evenly gap-1.5 sm:gap-0 overflow-x-auto sm:overflow-visible">
                         {(isPlaying || isShowdown) && Object.entries(tableState.players || {}).filter(([uid]) => uid !== user.uid).map(([uid, pData]) => {
                             const tileCount = (srvAuth && !pData.isBot) ? (Number(pData.handCount) || 0) : (pData.cards ? pData.cards.filter(c => c !== null).length : 0);
@@ -9353,7 +9312,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         <img src={avatarUrl({ ...pData, uid })} className="pl-avatar" />
                                     </div>
                                     <span className="text-[11px] font-bold text-white truncate max-w-full text-center leading-tight">{pData.username}</span>
-                                    <span className="text-[10px] font-bold whitespace-nowrap leading-tight" dir="ltr"><span className={tileCount === 1 ? "rk-last-stone" : "text-amber-300"}>{tileCount === 1 ? "אבן אחרונה" : "🀄 " + tileCount}</span> <span className="text-slate-600">·</span> <span className="text-gold-400">{formatMoney(pData.stack)}</span></span>
+                                    <span className="text-[10px] font-bold whitespace-nowrap leading-tight" dir="ltr"><span className={tileCount === 1 ? "rk-last-stone" : "text-amber-300"}>{tileCount === 1 ? "אבן אחרונה" : "🀄 " + tileCount}</span>{!practice && <> <span className="text-slate-600">·</span> <span className="text-gold-400">{formatMoney(pData.stack)}</span></>}</span>
                                 </div>
                             );
                         })}
@@ -9418,11 +9377,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <div className="flex items-center justify-between px-2 pb-1 gap-2 flex-wrap">
                                     <span className="text-[11px] font-bold text-[#5b4322]">{user.username} · {loadingTileCount ? 'טוען אבנים…' : '📦 ' + myTileCount}</span>
                                     <span className="flex items-center gap-2 text-[10px] font-bold">
-                                        <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} נק׳ לנקודה</span>
+                                        {!practice && <span className="text-[#6b5230]" dir="ltr">{formatMoney(tableState.stakes)} נק׳ לנקודה</span>}
                                         <span className="text-[#6b5230]">קופה {(tableState.deck || []).length}</span>
                                         {!hasDropped && <span className="text-amber-100 bg-amber-900/70 border border-amber-500/60 px-2 py-0.5 rounded-full">טרם ירדת · {FIRST_MELD_MIN}+</span>}
                                     </span>
-                                    <span className="text-[11px] font-bold text-[#5b4322]" dir="ltr">יתרה {formatMoney(me?.stack)}</span>
+                                    {!practice && <span className="text-[11px] font-bold text-[#5b4322]" dir="ltr">יתרה {formatMoney(me?.stack)}</span>}
                                 </div>
                                 <div className="rk-rack-space w-full flex-1 min-h-0">
                                     <div className="rack-grid h-full" data-single-shelf={!rack.slice(rackColumns).some(Boolean) || undefined} style={{'--cols':rackColumns}}>
@@ -9449,7 +9408,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <button onClick={()=>handleDraw(false)} disabled={!isMyTurn} className="tile-control tile-control-primary">משוך אבן</button>
                             <button onClick={handleEndTurn} disabled={!isMyTurn} className="tile-control tile-control-primary">סיים תור</button>
                         </>}
-                        <button onClick={()=>ch.setChatOpen(!ch.chatOpen)} className="tile-control" aria-label="צ׳אט"><i className="fa-solid fa-comment-dots" /></button>
+                        {!practice && <button onClick={()=>ch.setChatOpen(!ch.chatOpen)} className="tile-control" aria-label="צ׳אט"><i className="fa-solid fa-comment-dots" /></button>}
                         <details className="tile-more"><summary className="tile-control" aria-label="פעולות נוספות"><i className="fa-solid fa-ellipsis" /></summary><div className="tile-more-panel">
                                 <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                             <HelpButton game="rummikub" inMenu/>
@@ -9457,8 +9416,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             <button onClick={handleArrangeBoard} className="tile-control">סדר את הלוח</button>
                             <button onClick={handleUndo} disabled={!isMyTurn} className="tile-control">בטל מהלך</button>
                             {isGod && <button onClick={()=>setGodOpen(!godOpen)} className="tile-control">GOD</button>}
-                            <button onClick={onLeave} className="tile-control">ללובי (שמירת מקום)</button>
-                                    <button onClick={handleLeave} className="tile-control">פרישה מהשולחן</button>
+                            {practice ? <button onClick={practice.replay} className="tile-control">משחק חדש</button> : <>
+                                <button onClick={onLeave} className="tile-control">ללובי (שמירת מקום)</button>
+                                <button onClick={handleLeave} className="tile-control">פרישה מהשולחן</button>
+                            </>}
                         </div></details>
                     </div>
 
@@ -9908,10 +9869,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 </div></div>;
         }
 
-        function RamiTable({ tableDocId, user, clubSettings, onLeave, showToast }) {
-            const [tableState, setTableState] = useState(null);
+        function RamiTable({ tableDocId, user, clubSettings, onLeave, showToast, practice }) {
+            const [remoteTable, setTableState] = useState(null);
+            const tableState = practice?.table || remoteTable;
             const orientationDialog = useTableOrientation(tableState,tableDocId,onLeave);
-            const [loading, setLoading] = useState(true);
+            const [remoteLoading, setLoading] = useState(true);
+            const loading = !practice && remoteLoading;
             const [loadError, setLoadError] = useState('');
             const [loadAttempt, setLoadAttempt] = useState(0);
             const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
@@ -9921,6 +9884,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const fnErr = (e) => (e && e.message && !/internal|deadline|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה, נסה שוב";
 
             useEffect(() => {
+                if (practice) return;
                 if (!tableDocId) { onLeave(); return; }
                 setLoading(true); setLoadError('');
                 const slowTimer = setTimeout(() => {
@@ -10038,7 +10002,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [profileUid, setProfileUid] = useState(null);
             const [levelUp, setLevelUp] = useState(null);
             const [godOpen, setGodOpen] = useState(false);
-            const isGod = isGodUser(user);
+            const isGod = !practice && isGodUser(user);
             // רנטגן-GOD למצב שרת-מלא: הידיים הפרטיות שמורות ב-priv. GOD מורשה לקרוא את כולן
             // (חוקי-אבטחה), אז כשפאנל-ה-GOD פתוח נרשמים לתת-האוסף priv ומציגים את הידיים האמת.
             const [godHands, setGodHands] = useState({});
@@ -10063,6 +10027,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 myLvlRef.current = { level: cur.level, tierIdx: cur.tierIdx };
             }, [memRanks[user.uid] && memRanks[user.uid].level]);
             useEffect(() => {
+                if (practice) return;
                 try {
                     const q = window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID));
                     const unsub = window.fb.onSnapshot(q, (s) => {
@@ -10086,7 +10051,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // מי מריץ את מהלכי-הבוטים הקיימים: השחקן-האנושי עם ה-uid הקטן ביותר בשולחן
             // (או GOD/מוסיף-בוטים אם אין אנושיים). כך בוטים שנוספו ידנית אכן משחקים.
             const seatedHumans = t ? Object.keys(t.players || {}).filter(u => t.players[u] && !t.players[u].isBot).sort() : [];
-            const isBotDriver = !!(t && (user.uid === seatedHumans[0] || ((isGodUser(user)) && seatedHumans.length === 0)));
+            const isBotDriver = !practice && !!(t && (user.uid === seatedHumans[0] || ((isGodUser(user)) && seatedHumans.length === 0)));
 
             // ── שני אזורים כמו ברמיקוב: "לוח" עליון לבניית קומבינציות (מודגש בירוק),
             //    ו"מגש" תחתון אישי לסידור חופשי של האבנים בגרירה. גוררים אבן בין/בתוך האזורים.
@@ -10314,6 +10279,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (!myTurn || t.turnPhase !== 'draw' || optim || (srvAuth && pendingServerTurn.current === serverTurnKey)) return;
                 stoneMotion.current?.prepare(fromDeck ? 'stock' : 'pile');
                 haptic(12);
+                if (practice) return practice.draw(fromDeck);
                 if (srvAuth) {
                     // משיכה-מהזריקה: האבן ידועה → תצוגה מיָדִית. משיכה-מהחפיסה: האבן לא ידועה
                     // מראש (רק השרת יודע), אז מחכים לתשובה — זה ה"מה משכתי" הטבעי.
@@ -10341,6 +10307,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 if (!canDiscardFromHand || goOutRef.current || (srvAuth && pendingServerTurn.current === serverTurnKey)) return;
                 if (draggedToPile) stoneMotion.current?.cancel();
                 else stoneMotion.current?.prepare('discard', tileId);
+                if (practice) return practice.discard(tileId);
                 if (srvAuth) {
                     const tile = myHand.find(x => x && x.id === tileId);
                     if (!tile) return;
@@ -10407,6 +10374,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const go = goOut;
                 if (!go) { showToast('עדיין אין לך יד שלמה לרדת', 'info'); return; }
                 if (goOutRef.current) return;
+                if (practice) return practice.discard(go.discard.id);
                 goOutRef.current = true;
                 try {
                     if (t.tournamentId) {
@@ -10550,6 +10518,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             });
 
             const leaveTable = async () => {
+                if (practice) {onLeave();return;}
                 if (t && t.tournamentId) {
                     if (t.players && t.players[user.uid] && !(t.players[user.uid].out) && t.phase !== 'showdown') {
                         if (!window.confirm('פרישה מהטורניר נחשבת הדחה. לצאת בכל זאת?')) return;
@@ -10641,7 +10610,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // הפעולה מוגנת ע"י turnStartedAt, כך שרק לקוח אחד באמת מבצע (השאר רואים מצב שהשתנה).
             const stuckRef = useRef(null);
             useEffect(() => {
-                if (!isSeated || !t || t.phase !== 'playing' || !t.currentTurn) return;
+                if (practice || !isSeated || !t || t.phase !== 'playing' || !t.currentTurn) return;
                 const startAt = Number(t.turnStartedAt) || 0;
                 if (!startAt) return;
                 const stuckUid = t.currentTurn;
@@ -11073,7 +11042,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const winner = t.players?.[t.winner];
                 const cards = (winner?.cards || []).filter(Boolean);
                 const melds = t.lastResults?.winningMelds || (cards.length ? bestPartition(cards).melds : []);
-                return <TileResults table={t} uid={user.uid} onLeave={onLeave} showToast={showToast}>
+                return <TileResults table={t} uid={user.uid} onLeave={onLeave} showToast={showToast} onRematch={practice?.replay}>
                     {!!melds?.length && <div className="rk-winning-rack rami-rack-frame rounded-2xl p-3 mb-3">
                         <div className="text-xs font-black text-center text-amber-950 mb-1">היד הזוכה</div>
                         {melds.map((m,i)=><div key={i} className="rk-revealed-meld" style={{'--reveal-delay':Math.min(i,5)*70+'ms'}} dir="ltr">
@@ -11103,7 +11072,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     count={cnt} active={t.currentTurn===u} remaining={timeLeft} seconds={turnSecs}
                     detail={detail} onProfile={()=>setProfileUid(u)} />;
             });
-            const poolStrip = <RamiDrawArea history={recentRamiThrows(t)} count={(t.deck || []).length} discard={topDiscard}
+            const poolStrip = <RamiDrawArea history={practice ? t.discard.slice(-8) : recentRamiThrows(t)} count={(t.deck || []).length} discard={topDiscard}
                 canDraw={myTurn && t.turnPhase==='draw'} onDraw={doDraw} />;
             const turnBannerEl = myTurn
                 ? <div role="status" className="rami-turn-status is-active">
@@ -11187,11 +11156,13 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <button type="button" className="tile-control" onClick={e=>{e.currentTarget.closest('details').open=false;compactHand();}}>צמצם רווחים במדפים</button>
                                 <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                                     {myTurn && myTbUses > 0 && myTb > 0 && <button onClick={activateTimeBank} className="tile-control">בנק זמן +{myTb}s</button>}
-                                    {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
+                                    {!practice && !t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
                                     {isGod && <button onClick={() => setGodOpen(o=>!o)} className="tile-control">GOD</button>}
                                     <RulesHelp className="tile-control" label="הוראות המשחק" />
-                                    <button onClick={onLeave} className="tile-control">ללובי (שמירת מקום)</button>
-                                    <button onClick={leaveTable} className="tile-control">פרישה מהשולחן</button>
+                                    {practice ? <button onClick={practice.replay} className="tile-control">משחק חדש</button> : <>
+                                        <button onClick={onLeave} className="tile-control">ללובי (שמירת מקום)</button>
+                                        <button onClick={leaveTable} className="tile-control">פרישה מהשולחן</button>
+                                    </>}
                                 </div></details>
                             </div>
                         </div>
