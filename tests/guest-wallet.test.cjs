@@ -99,7 +99,7 @@ test('same device reuses one zero-chip guest and adding sign-in preserves the pl
     const db = store({'memberships/agent_main':{role:'agent', status:'approved', balance:20}});
     const call = createGuestWallet({db, auth:{createCustomToken:async uid => 'token:' + uid}, HttpsError, now:() => 1000});
     const request = (op, data = {}, uid) => call({auth:uid ? {uid} : undefined, data:{op, ...data}, rawRequest:{ip:'test'}});
-    assert.deepEqual(await request('status'), {available:true, signup:true, deviceGuest:true});
+    assert.deepEqual(await request('status'), {available:true, signup:true, deviceGuest:true, guestNickname:true});
     await assert.rejects(request('deviceGuest', {key:'public-player-id'}), {code:'invalid-argument'});
 
     const key = 'ab'.repeat(32);
@@ -132,4 +132,50 @@ test('same device reuses one zero-chip guest and adding sign-in preserves the pl
     assert.equal(db.values.get('users/'+otherUid).phone, undefined);
     assert.deepEqual(await request('login', newDetails), registered);
     assert.equal(db.values.get('memberships/agent_main').balance, 15);
+});
+
+test('a nickname creates one searchable guest and stays with the same ID after funding and adding login details', async () => {
+    const db = store({'memberships/agent_main':{role:'agent', status:'approved', balance:30}});
+    const call = createGuestWallet({db, auth:{createCustomToken:async uid => 'token:' + uid}, HttpsError, now:() => 1000});
+    const request = (op, data = {}, uid) => call({auth:uid ? {uid} : undefined, data:{op, ...data}, rawRequest:{ip:'test'}});
+    const key = 'ab'.repeat(32);
+    const entry = {key, chooseNickname:true};
+    assert.deepEqual(await request('deviceGuest', entry), {needsNickname:true});
+    assert.equal([...db.values.keys()].filter(path => path.startsWith('users/')).length, 0);
+    await assert.rejects(request('deviceGuest', {...entry, nickname:'<x>'}), {code:'invalid-argument'});
+    const session = await request('deviceGuest', {...entry, nickname:'  ג׳וני   7  '});
+    const uid = session.token.slice('token:'.length);
+    const player = db.values.get('users/'+uid);
+    const account = () => db.values.get('memberships/'+uid+'_main');
+    assert.equal(player.username, 'ג׳וני 7');
+    assert.equal(account().username, player.username);
+    assert.equal(account().playerId, player.playerId);
+    assert.equal(account().balance, 0);
+    assert.deepEqual(await request('deviceGuest', entry), session);
+    assert.deepEqual(await request('deviceGuest', {...entry, nickname:'שינוי חוזר'}), session);
+    assert.equal(account().username, player.username);
+
+    const {code} = await request('issue', {amount:7}, 'agent');
+    await request('redeem', {code}, uid);
+    assert.equal(account().agentUid, 'agent');
+    assert.equal(account().balance, 7);
+    const details = {username:'johnny7', password:'another-test-password'};
+    assert.deepEqual(await request('signup', details, uid), {linked:true, username:player.username});
+    assert.deepEqual(await request('login', details), session);
+    assert.equal(account().username, player.username);
+    assert.equal(account().playerId, player.playerId);
+    assert.equal(account().agentUid, 'agent');
+    assert.equal(account().balance, 7);
+
+    const legacyEntry = {key:'cd'.repeat(32)};
+    const legacy = await request('deviceGuest', legacyEntry);
+    const existingUid = legacy.token.slice('token:'.length);
+    const oldPlayer = db.values.get('users/'+existingUid);
+    assert.deepEqual(await request('deviceGuest', {...legacyEntry, chooseNickname:true}), {needsNickname:true});
+    await assert.rejects(request('guestNickname', {nickname:'אורחת'}), {code:'unauthenticated'});
+    await assert.rejects(request('guestNickname', {nickname:'אורחת'}, 'agent'), {code:'permission-denied'});
+    assert.deepEqual(await request('guestNickname', {nickname:'אורחת'}, existingUid), {username:'אורחת'});
+    assert.equal(db.values.get('memberships/'+existingUid+'_main').username, 'אורחת');
+    assert.equal(db.values.get('users/'+existingUid).playerId, oldPlayer.playerId);
+    assert.deepEqual(await request('deviceGuest', {...legacyEntry, chooseNickname:true}), legacy);
 });

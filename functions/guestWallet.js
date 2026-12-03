@@ -16,6 +16,8 @@ const HASH_BYTES = 32;
 const hash = value => createHash("sha256").update(value).digest("hex");
 const cents = value => Math.round(Number(value) * 100);
 const mayIssue = member => member?.status === "approved" && !member.isBot && ISSUE_ROLES.has(member.role);
+const defaultGuestName = uid => "אורח " + uid.slice(2, 8).toUpperCase();
+const needsGuestNickname = (uid, profile) => !profile.guestNicknameChosen && profile.username === defaultGuestName(uid);
 
 function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
     const fail = (code, message) => { throw new HttpsError(code, message); };
@@ -77,6 +79,19 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
         tx.set(limit, {tries: tries + 1, until: tries ? current.until : at + SIGNUP_WINDOW});
     }
 
+    function guestNickname(value) {
+        const nickname = typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
+        if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’׳״_-]{1,19}$/u.test(nickname)) {
+            fail("invalid-argument", "בחרו שם או כינוי של 2 עד 20 תווים. אפשר להשתמש באותיות, בספרות וברווחים");
+        }
+        return nickname;
+    }
+
+    function writeGuestNickname(tx, user, member, username) {
+        tx.update(user, {username, guestNicknameChosen: true});
+        tx.update(member, {username});
+    }
+
     async function deviceGuest(input, request, at) {
         if (typeof input.key !== "string" || !/^[0-9a-f]{64}$/.test(input.key)) {
             fail("invalid-argument", "לא ניתן לפתוח כניסת אורח במכשיר הזה");
@@ -86,22 +101,48 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
         const marker = privateRef("devices", uid);
         const user = userRef(uid);
         const member = memberRef(uid);
-        await db.runTransaction(async tx => {
+        const nickname = input.nickname === undefined ? null : guestNickname(input.nickname);
+        const waitingForName = await db.runTransaction(async tx => {
             const [device, profile, membership] = await Promise.all([tx.get(marker), tx.get(user), tx.get(member)]);
             if (device.exists) {
                 if (device.data().registered || !profile.exists || read(membership)?.status !== "approved") {
                     fail("permission-denied", "כניסת האורח הזו אינה זמינה. אם בחרתם שם משתמש, התחברו איתו");
                 }
-                return;
+                if (needsGuestNickname(uid, profile.data())) {
+                    if (nickname) writeGuestNickname(tx, user, member, nickname);
+                    else if (input.chooseNickname === true) return true;
+                }
+                return false;
             }
             if (profile.exists || membership.exists) fail("failed-precondition", "לא ניתן לפתוח כניסת אורח במכשיר הזה");
+            if (input.chooseNickname === true && !nickname) return true;
             await countSignup(tx, request, at);
-            const player = playerFor(uid, "אורח " + uid.slice(2, 8).toUpperCase(), at);
-            tx.create(user, {...player, isGuest: true, deviceGuest: true});
+            const player = playerFor(uid, nickname || defaultGuestName(uid), at);
+            tx.create(user, {...player, isGuest: true, deviceGuest: true, guestNicknameChosen: !!nickname});
             tx.create(member, {...player, uid, clubId: SITE, balance: 0});
             tx.create(marker, {registered: false});
+            return false;
         });
+        if (waitingForName) return {needsNickname: true};
         return {token: await tokenFor(uid)};
+    }
+
+    async function nameExistingGuest(input, uid) {
+        if (!uid) fail("unauthenticated", "יש להתחבר כדי לבחור שם שחקן");
+        const username = guestNickname(input.nickname);
+        const user = userRef(uid);
+        const member = memberRef(uid);
+        return db.runTransaction(async tx => {
+            const [device, profile, membership] = await Promise.all([
+                tx.get(privateRef("devices", uid)), tx.get(user), tx.get(member),
+            ]);
+            if (!device.exists || device.data().registered || !profile.exists || read(membership)?.status !== "approved") {
+                fail("permission-denied", "אפשר לבחור שם במסך הזה רק עבור חשבון אורח פעיל");
+            }
+            if (!needsGuestNickname(uid, profile.data())) return {username: profile.data().username};
+            writeGuestNickname(tx, user, member, username);
+            return {username};
+        });
     }
 
     async function linkDeviceGuest(details, request, at) {
@@ -114,7 +155,7 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
         const passwordHash = (await derive(details.password, salt, HASH_BYTES)).toString("hex");
         const member = memberRef(uid);
         const user = userRef(uid);
-        await db.runTransaction(async tx => {
+        const username = await db.runTransaction(async tx => {
             const [current, account, profile, membership] = await Promise.all([
                 tx.get(marker), tx.get(details.ref), tx.get(user), tx.get(member),
             ]);
@@ -124,10 +165,12 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
             if (account.exists) fail("already-exists", "שם המשתמש תפוס. בחרו שם אחר");
             tx.create(details.ref, {uid, salt, passwordHash});
             tx.update(marker, {registered: true});
-            tx.update(user, {username: details.username, deviceGuest: false});
-            tx.update(member, {username: details.username});
+            const displayName = needsGuestNickname(uid, profile.data()) ? details.username : profile.data().username;
+            tx.update(user, {username: displayName, deviceGuest: false});
+            tx.update(member, {username: displayName});
+            return displayName;
         });
-        return {linked: true, username: details.username};
+        return {linked: true, username};
     }
 
     async function signup(input, request, at) {
@@ -263,8 +306,9 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
                     signingReady = null;
                     return false;
                 });
-                return {available: await signingReady, signup: true, deviceGuest: true};
+                return {available: await signingReady, signup: true, deviceGuest: true, guestNickname: true};
             case "deviceGuest": return deviceGuest(input, request, at);
+            case "guestNickname": return nameExistingGuest(input, uid);
             case "signup": return signup(input, request, at);
             case "issue": return issue(input, uid, at);
             case "redeem": return redeem(input, uid, at);
