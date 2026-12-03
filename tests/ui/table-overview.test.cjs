@@ -13,6 +13,7 @@ const extract = (start,end) => html.slice(html.indexOf(start),html.indexOf(end))
 const roles = extract('        let currentTableAccess = {};','        // מצב קבוצה-יחידה');
 const permissions = extract('        const isGodUser','        // מי רשאי לנהל');
 const view = extract('        const tileOverviewMode','        function RackHome');
+const directory = extract('        function RackMotif','        function canOpenManagement');
 const w = new JSDOM('<main id="root"></main>', {runScripts:'outside-only',pretendToBeVisual:true}).window;
 global.window = w;
 global.document = w.document;
@@ -27,7 +28,9 @@ w.eval(babel.transformSync(`
     ${roles}
     ${permissions}
     ${view}
+    ${directory}
     window.view = TileTableOverview;
+    window.directory = ({tables,game}) => <RackActiveTables tables={activeTileTables(tables)} game={game} fee={6}/>;
     window.canWatch = canWatchTileTables;
     window.setAccess = flags => { currentTableAccess = {uid:'viewer',...flags}; };
 `,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
@@ -89,9 +92,9 @@ const render = tables => React.act(()=>root.render(React.createElement(w.view,{t
         turnStartedAt:thrown.turnStartedAt+1},open]);
     assert.match(el('.rk-watch-history li').textContent,/אורהשלכת אבן9/);
     assert.match(el('.rk-watch-history li:nth-child(2)').textContent,/אורמשיכה מהקופה/);
-    await render([{...thrown,phase:'showdown',lastResults:{winnerName:'אור'}},draft]);
-    assert.match(el('.rk-watch-status').textContent,/ניצחון של אור/);
-    await click(el('.rk-watch-action'));
+    await render([{...thrown,phase:'showdown'},draft]);
+    assert.equal(el('.rk-watch-table'),null,'finishing ends the owner view at once');
+    assert.equal(w.document.querySelectorAll('.rk-watch-directory button').length,1);
     await click(el('.rk-watch-directory button'));
     assert.equal(el('[data-test-tile="11"]'),null,'an uncommitted open-table change is not presented as a move');
     const group = {tiles:[tile('one',1),tile('two',2),tile('three',3)]};
@@ -99,12 +102,22 @@ const render = tables => React.act(()=>root.render(React.createElement(w.view,{t
     assert.equal(w.document.querySelectorAll('.rk-watch-meld [data-test-tile]').length,3);
     assert.match(el('.rk-watch-history li').textContent,/דנההנחת אבנים123/);
     await render([]);
-    assert.equal(el('.rk-watch-empty').textContent,'השולחן נסגר');
-    await click(el('.rk-watch-action'));
     assert.equal(el('.rk-watch-empty').textContent,'אין כרגע שולחנות פעילים');
     await click(el('.rk-watch-action'));
     assert.equal(exits,1);
-    console.log('PASS: owner-only table overview renders confirmed moves and public tiles in both game modes');
+
+    w.setAccess({});
+    const publicList = (tables,game) => React.act(()=>root.render(React.createElement(w.directory,{tables,game})));
+    await publicList([first,open,{...first,docId:'ended',phase:'showdown'},{...first,docId:'waiting',phase:'waiting'}],'rami');
+    assert.equal(w.document.querySelectorAll('.rk-active-tables li').length,1);
+    assert.match(el('.rk-active-tables li').textContent,/משחק פעיל2\/4/);
+    assert.equal(el('.rk-active-tables button'),null,'active rows do not try to seat players');
+    assert.doesNotMatch(el('.rk-active-tables').textContent,/דנה|אור|אוטומטי/);
+    await publicList([{...first,phase:'showdown'},open],'rami');
+    assert.equal(el('.rk-active-tables'),null);
+    await publicList([{...first,phase:'showdown'},open],'rummikub');
+    assert.equal(w.document.querySelectorAll('.rk-active-tables li').length,1);
+    console.log('PASS: owners can follow confirmed moves, all players can see active tables, and finished tables disappear');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     await React.act(()=>root.unmount());
     w.close();

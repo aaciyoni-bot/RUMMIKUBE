@@ -49,7 +49,12 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(h(Lobby,{user:me}));
     assert.match(body(),/שלום, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
-    await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
+    assert.match(w.document.querySelector('#salon-playing-rami').textContent,/שולחן פעיל אחד/);
+    await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');
+    assert.equal(w.document.querySelectorAll('button.rk-table-link').length,1);
+    assert.equal(w.document.querySelectorAll('.rk-active-tables div.rk-table-link').length,1);
+    assert.match(w.document.querySelector('.rk-active-tables').textContent,/50.00/);
+    assert.doesNotMatch(body(),/91.00|שולחנות אימון|שולחן חדש/);
     await click(btn('חזרה ללובי'));await click(btn('רמי הורדות'));assert.match(body(),/רמי הורדות/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     for(const closed of [true,false]){
         const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
