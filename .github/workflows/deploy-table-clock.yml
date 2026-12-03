@@ -15,6 +15,7 @@ concurrency: rummikube-table-clock-release
 
 jobs:
   deploy:
+    if: ${{ !contains(github.event.head_commit.message, '[verify clock]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,9 +35,21 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --config firebase.clock.json --only functions:table-clock --project rummikube-5c138 --non-interactive
-      - name: Check production worker logs
+  verify:
+    needs: deploy
+    if: ${{ always() && (needs.deploy.result == 'success' || contains(github.event.head_commit.message, '[verify clock]')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only clock progress from production
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          VERIFY_ONLY: ${{ contains(github.event.head_commit.message, '[verify clock]') }}
         run: |
-          sleep 80
-          npx --yes firebase-tools functions:log --only rkTableClock --lines 15 --project rummikube-5c138 --non-interactive
+          set -o pipefail
+          if [ "$VERIFY_ONLY" != "true" ]; then sleep 115; fi
+          npx --yes firebase-tools functions:log --only rkTableClock --lines 45 --project rummikube-5c138 --non-interactive |
+            awk 'tolower($0) ~ /table-clock sweep|oldestadvancedseconds|open-turn|open-won|closed-turn|closed-won|invalid-inventory|invalid-turn/ { print }'
