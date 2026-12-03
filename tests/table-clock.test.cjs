@@ -70,6 +70,39 @@ test('closed expiry still draws and discards under the regular rules', () => {
   assert.equal(RAMI_ENGINE.tileCensus(state).total,106);
 });
 
+test('an expired closed table advances after surrender without returning the retired rack to play', async () => {
+  const dealt = RAMI_ENGINE.deal(['a','b','c','d'],()=>0.2);
+  const {d:retired,...players} = dealt.players;
+  const table = {...dealt,type:'rami',clubId:'main',maxPlayers:4,players,currentTurn:'a',turnStartedAt:now-90000};
+  const retiredIds = new Set(retired.cards.map(t=>t.id));
+  const docs = [];
+  const db = {runTransaction: async fn=>fn({
+    get:async()=>({exists:true,data:()=>structuredClone(table)}),
+    update:(_,change)=>docs.push(change)
+  })};
+  const {advanceClockTable:advance} = createTableClock({db,histPush:(items,item,max)=>[...(items || []),item].slice(-max)});
+  const ref = {id:'closed-after-surrender'};
+  const lost = table.deck.splice(-2);
+  assert.equal(await advance(ref,table),'invalid-inventory');
+  table.deck.push(...lost);
+  const first = table.deck[0];
+  table.deck[0] = players.a.cards[0];
+  assert.equal(await advance(ref,table),'invalid-inventory');
+  table.deck[0] = first;
+  assert.equal(await advance(ref,{...table,turnStartedAt:table.turnStartedAt-1}),undefined);
+  assert.equal(docs.length,0);
+
+  assert.equal(await advance(ref,table),'closed-turn');
+  const [change] = docs;
+  assert.equal(change.currentTurn,'b');
+  assert.equal(change['players.a.cards'].length,14);
+  assert.equal(change.deck.length,table.deck.length-1);
+  assert.equal(change.discard.length,table.discard.length+1);
+  assert.equal(change['players.a.missed'],1);
+  assert.ok([...change.deck,...change.discard,...change['players.a.cards']].every(t=>!retiredIds.has(t.id)));
+  assert.ok(!('bank' in change),'expiring a turn does not touch the balance');
+});
+
 test('worker settles a legal bot win once and refuses a stale turn or invalid inventory', async () => {
   const wRack = deck().filter(t => t.val === 11 && t.id.startsWith('t_0')).slice(0,3);
   const hRack = tiles(14).filter(tile => !wRack.some(w => w.id === tile.id));
