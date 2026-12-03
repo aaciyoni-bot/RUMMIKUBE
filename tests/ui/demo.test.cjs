@@ -53,7 +53,7 @@ function assertTiles(game) {
     await click('היכנס כאורח');
     assert.match(w.document.body.textContent, /יתרת צ׳יפים 0/);
     assert.equal(w.document.querySelectorAll('input').length, 0);
-    await click('משחקי דמו');
+    await click('למשחקי הדמו');
     await click('רמי');
     assert.equal(w.document.querySelectorAll('.rk-demo-rack button').length, 14);
     assert.doesNotMatch(w.document.body.textContent, /צ׳יפים/);

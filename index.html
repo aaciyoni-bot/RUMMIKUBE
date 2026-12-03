@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=226">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=227">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v226';
+        window.__APP_VER = 'v227';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3865,19 +3865,17 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             }, [dbUser, activeClub, activeMem, currentView]);
 
             if (demoOpen) return <DemoGames onBack={() => setDemoOpen(false)}/>;
-            if (walletMode && walletAvailable) return <main className="rk-ui rk-demo" dir="rtl">
+            if (walletMode && walletAvailable) return <GuestPage>
                 <GuestWalletForm mode={walletMode} signedIn={!!dbUser} onClose={() => setWalletMode(null)} onDone={result => {
                     setWalletMode(null);setGuestOpen(false);
                     if (!result.alreadyRedeemed && result.amount) showToast('נוספו ' + rackAmount(result.amount) + ' צ׳יפים', 'success');
                 }}/>
-            </main>;
-            if (guestOpen && !dbUser) return <GuestLobby onBack={() => setGuestOpen(false)} onDemo={openDemo}>
-                {walletAvailable && <div className="rk-demo-actions">
-                    <button type="button" className="rk-btn" onClick={() => setWalletMode('redeem')}>יש לי קוד מהסוכן</button>
-                    <button type="button" className="rk-btn" onClick={() => setWalletMode('login')}>כניסה עם שם משתמש</button>
-                </div>}
-                {fbReady && <button type="button" className="rk-btn" onClick={() => {setGuestOpen(false);setLegacyGuest(true);}}>כניסה לחשבון קיים עם טלפון</button>}
-            </GuestLobby>;
+            </GuestPage>;
+            if (guestOpen && !dbUser) return <GuestLobby
+                onBack={() => setGuestOpen(false)} onDemo={openDemo}
+                onRedeem={walletAvailable ? () => setWalletMode('redeem') : undefined}
+                onLogin={walletAvailable ? () => setWalletMode('login') : undefined}
+                onPhone={fbReady ? () => {setGuestOpen(false);setLegacyGuest(true);} : undefined}/>;
             if (!fbReady) return <><RackConnect/><button type="button" className="rk-btn rk-demo-while-loading" onClick={openDemo}>משחקי דמו</button></>;
 
             const inTable = ['rummy-table', 'rami-table', 'poker-table', 'durak-table', 'shesh-table', 'president-table', 'yaniv-table', 'bridge-table', 'gin-table', 'twist-table', 'ofc-table'].includes(currentView);
@@ -4237,18 +4235,34 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </main>;
         }
 
+        function GuestPage({onBack, backLabel, children}) {
+            return <main className="rk-ui rk-guest" dir="rtl">
+                <header className="rk-guest-bar">
+                    <div className="rk-guest-bar-inner">
+                        <RackBrand inline/>
+                        {onBack && <button type="button" className="rk-guest-back" onClick={onBack}>
+                            <span aria-hidden="true">→</span>{backLabel}
+                        </button>}
+                    </div>
+                </header>
+                <div className="rk-guest-content">{children}</div>
+            </main>;
+        }
+
         function DemoGames({onBack}) {
             const [mode, setMode] = useState(null);
             if (mode) return <DemoTable key={mode} mode={mode} onBack={() => setMode(null)}/>;
-            return <main className="rk-ui rk-demo" dir="rtl">
-                <header className="rk-demo-head"><button type="button" className="rk-btn" onClick={onBack}>חזרה למסך הראשי</button><h1>משחקי דמו</h1></header>
-                <p>משחק מול המחשב, בלי צ׳יפים</p>
-                <div className="salon-doors">{DEMO_MODES.map(([id, label]) =>
-                    <button key={id} type="button" className={'salon-door door-' + (id === 'closed' ? 'rami' : 'rummikub')} onClick={() => setMode(id)} aria-label={label}>
-                        <img aria-hidden="true" alt="" className="salon-tiles" src={'assets/design/club-blue/' + id + '-tiles.webp'} width="430" height="265"/>
-                        <span className="door-label">{label}</span><span className="door-action">התחלת משחק <i aria-hidden="true">←</i></span>
+            return <GuestPage onBack={onBack} backLabel="חזרה למסך הראשי">
+                <div className="rk-guest-title">
+                    <h1>משחקי דמו</h1>
+                    <p>משחק מול המחשב, בלי צ׳יפים</p>
+                </div>
+                <div className="rk-guest-modes">{DEMO_MODES.map(([id, label]) =>
+                    <button key={id} type="button" className="rk-guest-mode" onClick={() => setMode(id)} aria-label={label}>
+                        <img alt="" src={'assets/design/club-blue/' + id + '-tiles.webp'} width="430" height="265"/>
+                        <span className="rk-guest-mode-label"><strong>{label}</strong><span aria-hidden="true">←</span></span>
                     </button>)}</div>
-            </main>;
+            </GuestPage>;
         }
 
         const guestWallet = async data => (await window.fb.httpsCallable(window.fb.functions, 'rkGuestWallet')(data)).data;
@@ -4320,13 +4334,40 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </form>;
         }
 
-        function GuestLobby({onBack, onDemo, children}) {
-            return <main className="rk-ui rk-demo" dir="rtl">
-                <header className="rk-demo-head"><button type="button" className="rk-btn" onClick={onBack}>חזרה להתחברות</button><h1>לובי אורחים</h1></header>
-                <p>יתרת צ׳יפים <strong>0</strong></p>
-                <button type="button" className="rk-btn rk-cyan" onClick={onDemo}>משחקי דמו</button>
-                {children}
-            </main>;
+        function GuestLobby({onBack, onDemo, onRedeem, onLogin, onPhone}) {
+            return <GuestPage onBack={onBack} backLabel="חזרה להתחברות">
+                <div className="rk-guest-title"><h1>לובי אורחים</h1></div>
+                <div className="rk-guest-grid">
+                    <section className="rk-guest-play" aria-labelledby="guest-demo-heading">
+                        <img className="rk-guest-tiles" alt="" src="assets/design/club-blue/open-tiles.webp" width="430" height="265"/>
+                        <div className="rk-guest-play-content">
+                            <h2 id="guest-demo-heading">משחקי דמו</h2>
+                            <p>רמי ורמי הורדות מול המחשב, בלי צ׳יפים.</p>
+                            <button type="button" className="rk-guest-start" aria-label="למשחקי הדמו" onClick={onDemo}>
+                                למשחקי הדמו <span aria-hidden="true">←</span>
+                            </button>
+                        </div>
+                    </section>
+                    <section className="rk-guest-account" aria-label="יתרה והתחברות">
+                        <div className="rk-guest-balance">
+                            <RackCoins/>
+                            <p>יתרת צ׳יפים <strong>0</strong></p>
+                        </div>
+                        {onRedeem && <button type="button" className="rk-guest-code" onClick={onRedeem}>
+                            יש לי קוד מהסוכן <span aria-hidden="true">←</span>
+                        </button>}
+                        {(onLogin || onPhone) && <div className="rk-guest-signin">
+                            <h2>כניסה לחשבון קיים</h2>
+                            {onLogin && <button type="button" onClick={onLogin}>
+                                <i className="fa-solid fa-user" aria-hidden="true"/>עם שם משתמש
+                            </button>}
+                            {onPhone && <button type="button" onClick={onPhone}>
+                                <i className="fa-solid fa-mobile-screen-button" aria-hidden="true"/>עם מספר טלפון
+                            </button>}
+                        </div>}
+                    </section>
+                </div>
+            </GuestPage>;
         }
 
         function RackSignIn({onGoogle,onCode,onDemo,busy,guestMode,children}){
