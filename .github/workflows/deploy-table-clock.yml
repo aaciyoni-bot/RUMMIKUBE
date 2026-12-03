@@ -7,6 +7,8 @@ on:
       - '.github/workflows/deploy-table-clock.yml'
       - 'functions/tableClock*.js'
       - 'functions/tableClockWiring.patch'
+      - 'functions/ramiRematchWiring.patch'
+      - 'functions/tileAutoFillWiring.patch'
 
 permissions:
   contents: read
@@ -25,6 +27,15 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix functions
       - run: node --test tests/*.test.cjs
+      - name: Prepare the tile table entry points
+        run: |
+          git apply functions/ramiRematchWiring.patch
+          git apply functions/tileAutoFillWiring.patch
+      - name: Deploy tile voting and automatic seating
+        if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkSetTileAutoFill,functions:botTick,functions:ramiAddBot,functions:rummyAddBot --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch

@@ -1,0 +1,59 @@
+diff --git a/functions/index.js b/functions/index.js
+index 7aa6b6e..35ad36f 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -2207,44 +2207,8 @@ exports.botTick = onCall(async (request) => {
+ });
+ 
+-// ── סיבוב חדש ברמי: מחלק מחדש רק לשחקנים עם צ'יפים; מאפס פריש ──
+-exports.ramiNewRound = onCall(async (request) => {
+-  const uid = request.auth && request.auth.uid;
+-  const email = verifiedEmail(request.auth);
+-  if (!uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+-  const {tableId} = request.data || {};
+-  if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
+-  await db.runTransaction(async (tx) => {
+-    const tRef = db.doc(`tables/${tableId}`);
+-    const tSnap = await tx.get(tRef);
+-    if (!tSnap.exists) throw new HttpsError("not-found", "השולחן לא קיים");
+-    const t = tSnap.data();
+-    if (t.type !== "rami") throw new HttpsError("failed-precondition", "שולחן לא נתמך");
+-    if (t.phase !== "showdown") throw new HttpsError("failed-precondition", "אין סיבוב לפתוח");
+-    assertParticipant(t, uid, email);
+-    const buyIn = round2(Number(t.minBuyIn) || 0);
+-    const bank = t.bank || {};
+-    const players = t.players || {};
+-    // קריאות לפני כתיבות: חברויות השחקנים האנושיים (לצורך רי-באי מהארנק)
+-    const memRefs = {}; const memData = {};
+-    for (const [u, p] of Object.entries(players)) { if (p.isBot) continue; const r = db.doc(`memberships/${u}_${t.clubId}`); memRefs[u] = r; const s = await tx.get(r); memData[u] = s.exists ? s.data() : null; }
+-    // רי-באי אוטומטי: משלימים כל שחקן חוזר לסכום-המשחק. בוט — חינם (פיקטיבי). אנושי —
+-    // מהארנק אם יש. כך "סבב חדש" ממשיך עם כולם ולא זורק אף אחד לצפייה בגלל 0 צ'יפים.
+-    const eligible = {}; const eBank = {}; const walletDebits = {};
+-    for (const [u, p] of Object.entries(players)) {
+-      let stack = round2(bank[u] || 0);
+-      if (p.isBot) { if (stack < buyIn) stack = round2(Math.max(buyIn * 25, 2500)); eligible[u] = p; eBank[u] = stack; continue; }
+-      if (buyIn <= 0 || stack >= buyIn) { eligible[u] = p; eBank[u] = stack; continue; }
+-      const wallet = memData[u] ? round2(Number(memData[u].balance) || 0) : 0;
+-      const need = round2(buyIn - stack);
+-      if (wallet >= need) { walletDebits[u] = need; eligible[u] = p; eBank[u] = buyIn; }
+-      else if (stack > 0) { eligible[u] = p; eBank[u] = stack; }
+-      // אין צ'יפים ואין ארנק → יוצא מהסבב (צופה)
+-    }
+-    if (Object.keys(eligible).length < 2) throw new HttpsError("failed-precondition", "אין מספיק שחקנים עם צ'יפים");
+-    for (const [u, amt] of Object.entries(walletDebits)) { const d = memData[u]; if (d) tx.update(memRefs[u], {balance: round2((Number(d.balance) || 0) - amt)}); }
+-    tx.update(tRef, {...dealSplit(tx, tableId, ramiDeal(eligible, eBank, t.timeBank, t.timeBankUses), t.srvAuth), bank: eBank});
+-  });
+-  return {ok: true};
+-});
++const {createRamiRematch, isVoteResult} = require("./tableClockRematch");
++const ramiRematch = createRamiRematch({db, ramiDeal, dealSplit, round2, HttpsError});
++exports.ramiNewRound = onCall(ramiRematch.vote);
++exports.rkRamiRematch = onCall(ramiRematch.vote);
+ 
+ // ── עזיבת שולחן רמי: המתנה=החזר לארנק; באמצע יד=כניעה, הצ'יפים לנשארים ──
+@@ -2260,4 +2224,5 @@ exports.ramiLeave = onCall(async (request) => {
+     const t = tSnap.data();
+     if (t.type !== "rami" || !t.players || !t.players[uid]) return {gone: true};
++    if (isVoteResult(t)) return ramiRematch.transition(tx, tRef, t, {uid, decision:"no", round:t.lastResults.endedAt});
+     const clubId = t.clubId;
+     const bank = {...(t.bank || {})};
