@@ -10,6 +10,8 @@ const ISSUE_ROLES = new Set(["agent", "manager", "club_owner", "super_admin"]);
 const MAX_CHIPS = 10_000_000;
 const CODE_LIFETIME = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW = 15 * 60 * 1000;
+const SIGNUP_WINDOW = 60 * 60 * 1000;
+const SIGNUP_LIMIT = 24;
 const HASH_BYTES = 32;
 const hash = value => createHash("sha256").update(value).digest("hex");
 const cents = value => Math.round(Number(value) * 100);
@@ -43,6 +45,102 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
 
     async function tokenFor(uid) {
         return auth.createCustomToken(uid, {guest: true});
+    }
+
+    function playerFor(uid, username, at) {
+        return {username, role: "player", status: "approved", isBot: false,
+            stats: {gamesPlayed: 0, gamesWon: 0, totalProfit: 0}, joinedAt: at,
+            playerId: "G-" + uid.slice(2, 14).toUpperCase()};
+    }
+
+    async function prepareAccount(details, at) {
+        const uid = "g_" + randomBytes(18).toString("hex");
+        const salt = randomBytes(16).toString("hex");
+        const passwordHash = (await derive(details.password, salt, HASH_BYTES)).toString("hex");
+        const player = playerFor(uid, details.username, at);
+        const token = await tokenFor(uid);
+        return {uid, player, token, ref: details.ref, secret: {uid, salt, passwordHash}};
+    }
+
+    function writeAccount(tx, account, balance, link = {}) {
+        const {uid, player, ref, secret} = account;
+        tx.create(userRef(uid), {...player, isGuest: true});
+        tx.create(memberRef(uid), {...player, uid, clubId: SITE, balance, ...link});
+        tx.create(ref, secret);
+    }
+
+    async function countSignup(tx, request, at) {
+        const limit = privateRef("signupLimits", hash(String(request.rawRequest?.ip || "unknown")));
+        const current = read(await tx.get(limit));
+        const tries = current?.until > at ? current.tries : 0;
+        if (tries >= SIGNUP_LIMIT) fail("resource-exhausted", "בוצעו יותר מדי ניסיונות ליצירת חשבון. נסו שוב מאוחר יותר");
+        tx.set(limit, {tries: tries + 1, until: tries ? current.until : at + SIGNUP_WINDOW});
+    }
+
+    async function deviceGuest(input, request, at) {
+        if (typeof input.key !== "string" || !/^[0-9a-f]{64}$/.test(input.key)) {
+            fail("invalid-argument", "לא ניתן לפתוח כניסת אורח במכשיר הזה");
+        }
+        const uid = "d_" + hash("rummikube-device:" + input.key).slice(0, 48);
+        if (request.auth && request.auth.uid !== uid) fail("failed-precondition", "אתם כבר מחוברים לחשבון");
+        const marker = privateRef("devices", uid);
+        const user = userRef(uid);
+        const member = memberRef(uid);
+        await db.runTransaction(async tx => {
+            const [device, profile, membership] = await Promise.all([tx.get(marker), tx.get(user), tx.get(member)]);
+            if (device.exists) {
+                if (device.data().registered || !profile.exists || read(membership)?.status !== "approved") {
+                    fail("permission-denied", "כניסת האורח הזו אינה זמינה. אם בחרתם שם משתמש, התחברו איתו");
+                }
+                return;
+            }
+            if (profile.exists || membership.exists) fail("failed-precondition", "לא ניתן לפתוח כניסת אורח במכשיר הזה");
+            await countSignup(tx, request, at);
+            const player = playerFor(uid, "אורח " + uid.slice(2, 8).toUpperCase(), at);
+            tx.create(user, {...player, isGuest: true, deviceGuest: true});
+            tx.create(member, {...player, uid, clubId: SITE, balance: 0});
+            tx.create(marker, {registered: false});
+        });
+        return {token: await tokenFor(uid)};
+    }
+
+    async function linkDeviceGuest(details, request, at) {
+        const uid = request.auth.uid;
+        const marker = privateRef("devices", uid);
+        const device = read(await marker.get());
+        if (!device || device.registered) fail("failed-precondition", "אתם כבר מחוברים לחשבון");
+        await db.runTransaction(tx => countSignup(tx, request, at));
+        const salt = randomBytes(16).toString("hex");
+        const passwordHash = (await derive(details.password, salt, HASH_BYTES)).toString("hex");
+        const member = memberRef(uid);
+        const user = userRef(uid);
+        await db.runTransaction(async tx => {
+            const [current, account, profile, membership] = await Promise.all([
+                tx.get(marker), tx.get(details.ref), tx.get(user), tx.get(member),
+            ]);
+            if (!current.exists || current.data().registered || !profile.exists || read(membership)?.status !== "approved") {
+                fail("failed-precondition", "לא ניתן לשמור את חשבון האורח");
+            }
+            if (account.exists) fail("already-exists", "שם המשתמש תפוס. בחרו שם אחר");
+            tx.create(details.ref, {uid, salt, passwordHash});
+            tx.update(marker, {registered: true});
+            tx.update(user, {username: details.username, deviceGuest: false});
+            tx.update(member, {username: details.username});
+        });
+        return {linked: true, username: details.username};
+    }
+
+    async function signup(input, request, at) {
+        const details = credentials(input);
+        if (request.auth) return linkDeviceGuest(details, request, at);
+        await db.runTransaction(tx => countSignup(tx, request, at));
+        if ((await details.ref.get()).exists) fail("already-exists", "שם המשתמש תפוס. התחברו אליו או בחרו שם אחר");
+        const account = await prepareAccount(details, at);
+        await db.runTransaction(async tx => {
+            if ((await tx.get(details.ref)).exists) fail("already-exists", "שם המשתמש תפוס. התחברו אליו או בחרו שם אחר");
+            writeAccount(tx, account, 0);
+        });
+        return {token: account.token};
     }
 
     async function login(input, request, at) {
@@ -109,11 +207,8 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
             fail("already-exists", "הקוד כבר מומש. אם זה החשבון שלכם, התחברו עם שם המשתמש והסיסמה");
         }
         if (account) fail("already-exists", "שם המשתמש תפוס. התחברו אליו או בחרו שם אחר");
-        const uid = signedInUid || "g_" + randomBytes(18).toString("hex");
-        const salt = signup ? randomBytes(16).toString("hex") : "";
-        const passwordHash = signup ? (await derive(signup.password, salt, HASH_BYTES)).toString("hex") : "";
-        // Confirm signing before moving chips. Deliver the token only after the write commits.
-        const token = signup ? await tokenFor(uid) : null;
+        const registration = signup ? await prepareAccount(signup, at) : null;
+        const uid = signedInUid || registration.uid;
         const logRef = db.collection("gameLog").doc();
         const result = await db.runTransaction(async tx => {
             const current = read(await tx.get(voucherRef));
@@ -145,13 +240,8 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
             const balance = (cents(member?.balance || 0) + current.units) / 100;
             const username = signup?.username || member?.username || "";
             tx.update(issuerRef, {balance: (funding - current.units) / 100});
-            if (signup) {
-                const player = {username, role: "player", status: "approved", isBot: false,
-                    stats: {gamesPlayed: 0, gamesWon: 0, totalProfit: 0}, joinedAt: at,
-                    playerId: "G-" + uid.slice(2, 14).toUpperCase()};
-                tx.create(userRef(uid), {...player, isGuest: true});
-                tx.create(recipientRef, {...player, uid, clubId: SITE, balance, ...link});
-                tx.create(signup.ref, {uid, salt, passwordHash});
+            if (registration) {
+                writeAccount(tx, registration, balance, link);
             } else {
                 tx.update(recipientRef, {balance, ...link});
             }
@@ -160,7 +250,7 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
                 rake: 0, tableId: "", by: current.issuerUid, at});
             return {amount: current.units / 100};
         });
-        return token ? {...result, token} : result;
+        return registration ? {...result, token: registration.token} : result;
     }
 
     return async request => {
@@ -173,7 +263,9 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
                     signingReady = null;
                     return false;
                 });
-                return {available: await signingReady};
+                return {available: await signingReady, signup: true, deviceGuest: true};
+            case "deviceGuest": return deviceGuest(input, request, at);
+            case "signup": return signup(input, request, at);
             case "issue": return issue(input, uid, at);
             case "redeem": return redeem(input, uid, at);
             case "login": return login(input, request, at);

@@ -94,3 +94,42 @@ test('agent code moves chips at most once and opens a returning account without 
     await assert.rejects(request('login', credentials), {code:'permission-denied'});
     assert.equal(db.values.get('memberships/agent_main').balance, 50);
 });
+
+test('same device reuses one zero-chip guest and adding sign-in preserves the player and wallet', async () => {
+    const db = store({'memberships/agent_main':{role:'agent', status:'approved', balance:20}});
+    const call = createGuestWallet({db, auth:{createCustomToken:async uid => 'token:' + uid}, HttpsError, now:() => 1000});
+    const request = (op, data = {}, uid) => call({auth:uid ? {uid} : undefined, data:{op, ...data}, rawRequest:{ip:'test'}});
+    assert.deepEqual(await request('status'), {available:true, signup:true, deviceGuest:true});
+    await assert.rejects(request('deviceGuest', {key:'public-player-id'}), {code:'invalid-argument'});
+
+    const key = 'ab'.repeat(32);
+    const [first, second] = await Promise.all([request('deviceGuest', {key}), request('deviceGuest', {key})]);
+    assert.deepEqual(first, second);
+    const uid = first.token.slice('token:'.length);
+    const player = db.values.get('users/'+uid);
+    assert.match(player.playerId, /^G-[0-9A-F]{12}$/);
+    assert.equal(player.phone, undefined);
+    assert.equal(player.deviceGuest, true);
+    assert.equal(db.values.get('memberships/'+uid+'_main').balance, 0);
+    assert.equal([...db.values.keys()].filter(path => path.startsWith('users/')).length, 1);
+
+    const {code} = await request('issue', {amount:5}, 'agent');
+    await request('redeem', {code}, uid);
+    const details = {username:'returningGuest', password:'longer-test-password'};
+    await assert.rejects(request('signup', details, 'agent'), {code:'failed-precondition'});
+    assert.deepEqual(await request('signup', details, uid), {linked:true, username:details.username});
+    assert.equal(db.values.get('users/'+uid).playerId, player.playerId);
+    assert.equal(db.values.get('users/'+uid).deviceGuest, false);
+    assert.equal(db.values.get('memberships/'+uid+'_main').balance, 5);
+    assert.deepEqual(await request('login', details), first);
+    await assert.rejects(request('deviceGuest', {key}), {code:'permission-denied'});
+    await assert.rejects(request('signup', details), {code:'already-exists'});
+
+    const newDetails = {username:'newGuest', password:'another-test-password'};
+    const registered = await request('signup', {...newDetails, balance:1000});
+    const otherUid = registered.token.slice('token:'.length);
+    assert.equal(db.values.get('memberships/'+otherUid+'_main').balance, 0);
+    assert.equal(db.values.get('users/'+otherUid).phone, undefined);
+    assert.deepEqual(await request('login', newDetails), registered);
+    assert.equal(db.values.get('memberships/agent_main').balance, 15);
+});
