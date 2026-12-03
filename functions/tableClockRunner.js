@@ -27,7 +27,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       const groups = table.board || [];
       const boardTiles = table.type === "rummikub" ? RUMMY_ENGINE.boardTiles(groups) : (table.discard || []);
       const tiles = [...deck, ...boardTiles, ...Object.values(players).flatMap(p => (p.cards || []).filter(Boolean))];
-      if (!TableClock.inventoryIsComplete(tiles)) return {kind:"invalid-inventory"};
+      if (!TableClock.inventoryIsPlayable(table, players, tiles)) return {kind:"invalid-inventory"};
       const stamp = Math.max(now, Number(table.turnStartedAt) + 1);
       const nextSeats = Object.keys(players).sort();
       const nextUid = nextSeats[(nextSeats.indexOf(uid) + 1) % nextSeats.length];

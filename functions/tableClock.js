@@ -12,7 +12,8 @@ function deadline(table, now) {
       !["rami", "rummikub"].includes(table.type)) return null;
   const players = Object.values(table.players || {});
   const player = table.players?.[table.currentTurn];
-  if (players.length < 2 || !player || !players.some(p => p.isBot)) return null;
+  if (players.length < 2 || !player || player.out ||
+      (table.type === "rummikub" && !players.some(p => p.isBot))) return null;
   const start = Number(table.turnStartedAt);
   if (!Number.isFinite(start) || start <= 0 || start > now) return null;
   if (table.freshReq && now - Number(table.freshReq.at || 0) < 40000) return null;
@@ -35,9 +36,9 @@ function sameInventory(a, b) {
   return x.length === y.length && x.every((value, i) => value === y[i]);
 }
 
-function inventoryIsComplete(tiles) {
-  if (tiles.length !== 106 || tiles.some(t => !t || typeof t.id !== "string" || !t.id)) return false;
-  if (new Set(tiles.map(t => t.id)).size !== 106) return false;
+function inventoryIsPlayable(table, players, tiles) {
+  if (tiles.length > 106 || tiles.some(t => !t || typeof t.id !== "string" || !t.id)) return false;
+  if (new Set(tiles.map(t => t.id)).size !== tiles.length) return false;
   const faces = new Map();
   for (const tile of tiles) {
     const joker = tile.val === "☻";
@@ -47,7 +48,23 @@ function inventoryIsComplete(tiles) {
     if (count > 2) return false;
     faces.set(face, count);
   }
-  return true;
+  if (tiles.length === 106) return true;
+
+  // A closed-table surrender removes the departing player's entire rack from
+  // play. Accept that state only when the missing count and every
+  // remaining rack are consistent with a normal departure.
+  if (table.type !== "rami") return false;
+  const seats = Object.entries(players);
+  const capacity = Number(table.maxPlayers);
+  const vacant = capacity - seats.length;
+  const missing = 106 - tiles.length;
+  const departures = Math.floor(missing / 14);
+  if (!Number.isInteger(capacity) || capacity > 4 || seats.length < 2 ||
+      departures < 1 || departures > vacant || missing > 15 * departures) return false;
+  return seats.every(([uid, player]) => {
+    const hasDrawn = uid === table.currentTurn && table.turnPhase === "discard" && !table.settlePending;
+    return (player.cards || []).filter(Boolean).length === (hasDrawn ? 15 : 14);
+  });
 }
 
 function planOpenTurn(table, savedRack, {validateGroup, groupPoints, firstMeldMin}) {
@@ -139,4 +156,4 @@ function planClosedTurn(table, cards, reshuffles = 0) {
   return {state, plays};
 }
 
-module.exports = {deadline, planOpenTurn, planClosedTurn, boardIsValid, inventoryIsComplete, fingerprint};
+module.exports = {deadline, planOpenTurn, planClosedTurn, boardIsValid, inventoryIsPlayable, fingerprint};
