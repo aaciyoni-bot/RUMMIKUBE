@@ -14,7 +14,7 @@ function gesture({rack = [tile('a'), null, tile('b')], board = [], source = 'rac
   const drag = {type: group ? 'group' : 'single', tile: dragged, tiles: board[0]?.tiles,
     source, tileIndex: 0, groupId: board[0]?.id, turnStartedAt: turn, startX: 0, startY: 0};
   const ctx = {
-    rack, board, dragData: drag, dragDataRef: {current: drag}, dragPosRef: {current: {}}, hoverRef: {current:null}, hintRef: {current:null},
+    rack, board, practice: undefined, dragData: drag, dragDataRef: {current: drag}, dragPosRef: {current: {}}, hoverRef: {current:null}, hintRef: {current:null},
     longPressTimer: {current:null}, tableState: {id:'test', currentTurn:'me', turnStartedAt:10, phase:'playing'},
     user:{uid:'me'}, hasDropped:true, srvAuth:true, startIdsSet:new Set(), startRackIds:new Set(board.flatMap(g => g.tiles.map(t=>t.id))),
     startTurnRack:rack, startTurnBoard:board, boardScale:1, hoverTarget:null, settleTmRef:{current:null},

@@ -1,0 +1,66 @@
+name: Deploy table clock
+
+on:
+  push:
+    branches: [codex/table-clock-release]
+    paths:
+      - '.github/workflows/deploy-table-clock.yml'
+      - 'functions/tableClock*.js'
+      - 'functions/tableClockWiring.patch'
+      - 'functions/ramiRematchWiring.patch'
+      - 'functions/tileAutoFillWiring.patch'
+
+permissions:
+  contents: read
+
+concurrency: rummikube-table-clock-release
+
+jobs:
+  deploy:
+    if: ${{ !contains(github.event.head_commit.message, '[verify clock]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions
+      - run: node --test tests/*.test.cjs
+      - name: Prepare the tile table entry points
+        run: |
+          git apply functions/ramiRematchWiring.patch
+          git apply functions/tileAutoFillWiring.patch
+      - name: Deploy tile voting and automatic seating
+        if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkSetTileAutoFill,functions:botTick,functions:ramiAddBot,functions:rummyAddBot --project rummikube-5c138 --non-interactive
+      - name: Prepare the isolated clock codebase
+        run: |
+          git apply functions/tableClockWiring.patch
+          npm pkg set --prefix functions main=tableClockEntrypoint.js
+          printf '%s\n' '{"functions":{"source":"functions","codebase":"table-clock"}}' > firebase.clock.json
+          node -e 'if (Object.keys(require("./functions")).join(",") !== "rkTableClock") process.exit(1)'
+      - name: Deploy scheduled clock
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --config firebase.clock.json --only functions:table-clock --project rummikube-5c138 --non-interactive
+  verify:
+    needs: deploy
+    if: ${{ always() && (needs.deploy.result == 'success' || contains(github.event.head_commit.message, '[verify clock]')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only clock progress from production
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          VERIFY_ONLY: ${{ contains(github.event.head_commit.message, '[verify clock]') }}
+        run: |
+          set -o pipefail
+          if [ "$VERIFY_ONLY" != "true" ]; then sleep 115; fi
+          npx --yes firebase-tools functions:log --only rkTableClock --lines 45 --project rummikube-5c138 --non-interactive |
+            awk 'tolower($0) ~ /table-clock sweep|oldestadvancedseconds|open-turn|open-won|closed-turn|closed-won|invalid-inventory|invalid-turn/ { print }'

@@ -37,9 +37,9 @@ const tables = [{docId:'x',type:'rami',phase:'playing',players:{me:{},p1:{},p2:{
     {docId:'closed',type:'rummikub',phase:'closed',players:{a:{}},minBuyIn:93,maxPlayers:4}];
 const noop = ()=>{};
 let resume;
-function Lobby({user}) {
+function Lobby({user,tableData=tables}) {
     const [tab,setTab]=React.useState('rami');
-    return h(w.screens.LobbyView,{user, tab,setTab,tables,tournaments:[],clubSettings:{rakePct:6},onJoinRummy:t=>resume=t.docId,onJoinRami:t=>resume=t.docId,showToast:noop});
+    return h(w.screens.LobbyView,{user, tab,setTab,tables:tableData,tournaments:[],clubSettings:{rakePct:6},onJoinRummy:t=>resume=t.docId,onJoinRami:t=>resume=t.docId,showToast:noop});
 }
 async function render(node){await React.act(async()=>root.render(node));}
 async function click(el){assert.ok(el);await React.act(async()=>el.click());}
@@ -49,7 +49,23 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(h(Lobby,{user:me}));
     assert.match(body(),/שלום, Alex/);assert.match(body(),/73.50/);assert.match(body(),/ABC123/);
     await click([...w.document.querySelectorAll('button')].find(b=>b.textContent.includes('חזרה לשולחן שלי')));assert.equal(resume,'x');
-    await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/91.00|50.00/);assert.doesNotMatch(body(),/שולחנות אימון|שולחן חדש/);
+    assert.match(w.document.querySelector('#salon-playing-rami').textContent,/שולחן פעיל אחד/);
+    await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');
+    assert.equal(w.document.querySelectorAll('button.rk-table-link').length,2);
+    const watchRow=w.document.querySelector('.rk-active-tables button.rk-table-link');
+    assert.ok(watchRow);
+    assert.match(w.document.querySelector('.rk-active-tables').textContent,/50.00/);
+    assert.doesNotMatch(body(),/91.00|שולחנות אימון|שולחן חדש/);
+    resume=undefined;
+    await click(watchRow);
+    assert.ok(w.document.querySelector('.rk-table-spectator .closed-stage'));
+    assert.equal(resume,undefined,'spectating must not invoke the seating action');
+    await click(btn('חזרה לשולחנות'));
+    await click(w.document.querySelector('.rk-active-tables button.rk-table-link'));
+    await render(h(Lobby,{user:me,tableData:tables.map(t=>t.docId==='x'?{...t,phase:'showdown'}:t)}));
+    assert.equal(w.document.querySelector('.rk-table-spectator'),null);
+    assert.equal(w.document.querySelector('.rk-active-tables'),null);
+    await render(h(Lobby,{user:me}));
     await click(btn('חזרה ללובי'));await click(btn('רמי הורדות'));assert.match(body(),/רמי הורדות/);assert.equal(w.document.querySelectorAll('.rk-table-link').length,1);assert.doesNotMatch(body(),/92.00|93.00/);
     for(const closed of [true,false]){
         const script=closed?w.screens.guidedClosed:w.screens.guidedOpen;
@@ -91,17 +107,40 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         await render(h(Lobby,{user}));await click(btn('רמי'));
         assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
-        assert.equal(!!btn('ניהול בוטים'),god);if(god){await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));}await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
+        assert.equal(!!btn('מילוי שולחנות'),god);
+        if(god){
+            await click(btn('מילוי שולחנות'));
+            assert.ok(btn('הוספת 20 למאגר'));
+            assert.equal(w.document.querySelector('[role="switch"]'),null);
+        }
+        await click(btn('ניהול'));assert.equal(subscriptions.has('users:isBot'),god);
         assert.equal(body().includes('חסימת מספר'),god);
     }
     await render(null);
     w.screens.setAccess({uid:'me',owner:true,god:false});
-    await render(h(w.screens.BackofficeView,{user:{...me,role:'player'},clubSettings:{rakePct:6},showToast:noop}));
-    await click(btn('ניהול בוטים'));assert.ok(btn('הוספת 20 בוטים'));assert.equal(body().includes('מחיקת בוטים'),false);
+    const fillChanges=[];
+    const baseCallable=w.fb.httpsCallable;
+    w.fb.httpsCallable=(functions,name)=>name==='rkSetTileAutoFill'
+        ? async data=>{fillChanges.push(data.enabled);return {data};}
+        : baseCallable(functions,name);
+    const ownerOffice=enabled=>h(w.screens.BackofficeView,{user:{...me,role:'player'},clubSettings:{rakePct:6,botsActive:enabled},showToast:noop});
+    await render(ownerOffice(true));
+    await click(btn('מילוי שולחנות'));
+    assert.ok(btn('הוספת 20 למאגר'));
+    let toggle=w.document.querySelector('[role="switch"]');
+    assert.equal(toggle.getAttribute('aria-checked'),'true');
+    await click(toggle);
+    await render(ownerOffice(false));
+    toggle=w.document.querySelector('[role="switch"]');
+    assert.equal(toggle.getAttribute('aria-checked'),'false');
+    await click(toggle);
+    assert.deepEqual(fillChanges,[false,true]);
+    assert.doesNotMatch(w.document.querySelector('.rk-office-tools').textContent,/\bbot\b/i);
+    w.fb.httpsCallable=baseCallable;
     await render(null);
     w.screens.setAccess({uid:'old-identity',god:true});
     await render(h(w.screens.BackofficeView,{user:{...me,role:'manager'},clubSettings:{rakePct:6},showToast:noop}));
-    assert.equal(body().includes('ניהול בוטים'),false);assert.equal(subscriptions.has('users:isBot'),false);
+    assert.equal(body().includes('מילוי שולחנות'),false);assert.equal(subscriptions.has('users:isBot'),false);
     // Both management sections must keep the game route and the selected club.
     await render(null);
     const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25};

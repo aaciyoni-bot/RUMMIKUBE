@@ -1,0 +1,43 @@
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -1541,12 +1541,12 @@
+ 
+ // ── הוספת בוט ידנית (בעל האתר / GOD בלבד) — כתיבת bank מותרת רק לשרת ──
+-function requireBotManagement(auth) {
++function requireBotManagement(auth, siteOwnerAllowed = false) {
+   if (!auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+-  if (auth.token?.email_verified !== true || !isGodEmail(auth.token.email)) {
++  if (auth.token?.email_verified !== true || (!isGodEmail(auth.token.email) && !(siteOwnerAllowed && SITE_OWNER_EMAILS_SRV.includes(verifiedEmail(auth))))) {
+     throw new HttpsError("permission-denied", "אין הרשאה");
+   }
+ }
+ exports.ramiAddBot = onCall(async (request) => {
+-  requireBotManagement(request.auth);
++  requireBotManagement(request.auth, true);
+   const {tableId, name} = request.data || {};
+   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
+@@ -1585,5 +1585,5 @@
+ // ── הוספת בוט ידנית לשולחן רמיקוב (פתוח) — זהה ל-ramiAddBot אך עם dealFields ──
+ exports.rummyAddBot = onCall(async (request) => {
+-  requireBotManagement(request.auth);
++  requireBotManagement(request.auth, true);
+   const {tableId, name} = request.data || {};
+   if (!tableId) throw new HttpsError("invalid-argument", "חסר שולחן");
+@@ -2188,8 +2188,17 @@
+ });
+ // טיק-בוטים (נקרא ע"י כל לקוח מחובר, כמו tourTick): מריץ שולחני-בוטים, מסובב בוטים בהמתנה
++const {createTileAutoFill, canAutoFill} = require("./tableClockAutoBots");
++const autoFill = createTileAutoFill({db, ramiDeal, dealFields, dealSplit, round2, HttpsError,
++  canSet:auth => verifiedEmail(auth) === GOD_EMAILS[0] || SITE_OWNER_EMAILS_SRV.includes(verifiedEmail(auth)),
++});
++exports.rkSetTileAutoFill = onCall(autoFill.setEnabled);
++
+ exports.botTick = onCall(async (request) => {
+   if (!request.auth || !request.auth.uid) return {ok: false};
+   const now = Date.now();
+   const snap = await db.collection("tables").where("type", "==", "rami").get();
++  const waiting = await db.collection("tables").where("phase", "==", "waiting").get();
++  const loadBots = autoFill.botPool();
++  await Promise.allSettled(waiting.docs.filter(doc => canAutoFill(doc.data())).map(doc => autoFill.fill(doc.ref, loadBots)));
+   const tables = snap.docs.map((d) => ({id: d.id, ...d.data()})).filter((t) => t.botTable);
+   let allBots = null; let acted = 0;
