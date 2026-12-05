@@ -1,5 +1,5 @@
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom'),babel=require('@babel/core');
-const html=fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');const jsx=html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/,'window.AuthTest={AuthView,GuestNicknameForm};');
+const html=fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');const jsx=html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/,'window.AuthTest={AuthView,GuestNicknameForm,ClubTermsGate,OwnerBotTarget};');
 const w=new JSDOM('<div id="root"></div>',{url:'http://localhost/',runScripts:'outside-only',pretendToBeVisual:true}).window;global.window=w;global.document=w.document;Object.defineProperty(global,'navigator',{value:w.navigator,configurable:true});global.IS_REACT_ACT_ENVIRONMENT=true;
 const React=require('react'),ReactDOM={...require('react-dom'),...require('react-dom/client')};w.React=React;w.ReactDOM=ReactDOM;w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});let calls=0;w.fb={auth:{},googleProvider:{},signIn:async()=>{calls++;throw Error('unavailable');},signInWithPopup:async()=>{calls++;throw {code:'auth/network-request-failed'};},signInWithRedirect:async()=>{throw Error('offline');},getRedirectResult:async()=>null};w.eval(babel.transformSync(jsx,{plugins:[[require('@babel/plugin-transform-react-jsx'),{runtime:'classic'}]],compact:false}).code);
 const root=ReactDOM.createRoot(w.document.getElementById('root'));
@@ -49,6 +49,51 @@ const root=ReactDOM.createRoot(w.document.getElementById('root'));
     nickname.blur();
     await setViewport(780, 0);
     assert.equal(authPage.hasAttribute('data-keyboard-open'),false);
+    let acceptedUid, offline = true;
+    const termsCalls = [];
+    w.fb.httpsCallable = () => async request => {
+        termsCalls.push(request);
+        if (offline) throw Error("offline");
+        return {data:{version:request.version,accepted:request.action==="accept"}};
+    };
+    await React.act(async()=>root.render(React.createElement(w.AuthTest.ClubTermsGate,{
+        uid:"member", onAccepted:uid=>{acceptedUid=uid;}
+    })));
+    assert.ok(w.document.querySelector('[role=alert]'));
+    assert.equal(acceptedUid, undefined);
+    offline = false;
+    await React.act(async()=>button(/ניסיון נוסף/).click());
+    const check = w.document.querySelector('input[type=checkbox]');
+    const enter = button(/אישור וכניסה/);
+    assert.equal(check.checked,false);
+    assert.equal(enter.disabled,true);
+    assert.ok(!enter.textContent.includes('בוט'));
+    assert.ok(!w.document.querySelector('label').textContent.includes('בוט'));
+    assert.equal(w.document.querySelector('details'),null);
+    assert.ok(!w.document.querySelector('form').textContent.includes('בוט'));
+    await React.act(async()=>check.click());
+    await React.act(async()=>enter.click());
+    assert.equal(acceptedUid,"member");
+    assert.deepEqual(termsCalls.map(x=>x.action),['status','status','accept']);
+    let setting=80;
+    w.fb.httpsCallable = () => async request => {
+        if (request.action === 'setTarget') setting=request.target;
+        return {data:{target:setting, played:10,wins:8}};
+    };
+    await React.act(async()=>root.render(React.createElement(w.AuthTest.OwnerBotTarget)));
+    const targetInput=w.document.querySelector('input[type=number]');
+    assert.equal(targetInput.value,'80');
+    assert.ok(w.document.querySelector('form').textContent.includes('8 ניצחונות מתוך 10'));
+    async function adjust(value) {
+        await React.act(async()=>{
+            Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set.call(targetInput,String(value));
+            targetInput.dispatchEvent(new w.Event('input',{bubbles:true}));
+        });
+        await React.act(async()=>button(/שמירת יעד/).click());
+        assert.equal(setting,value);
+    }
+    await adjust(65);
+    await adjust(95);
     await React.act(()=>root.unmount());
     w.close();
     console.log('PASS: two entry choices, Google retry, and nickname keyboard viewport.');

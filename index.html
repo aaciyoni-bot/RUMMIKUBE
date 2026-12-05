@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v248';
+        window.__APP_VER = 'v250';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -3276,6 +3276,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [fbReady, setFbReady] = useState(false);
             useEffect(()=>{document.getElementById('rk-initial')?.remove();}, []);
             const [dbUser, setDbUser] = useState(null);
+            const [termsUid, setTermsUid] = useState(null);
             const [guestOpen, setGuestOpen] = useState(false);
             const [demoOpen, setDemoOpen] = useState(false);
             const openDemo = () => setDemoOpen(true);
@@ -3922,6 +3923,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     setDbUser(prev => prev?.uid === dbUser.uid ? {...prev, username, guestNicknameChosen:true} : prev);
                 }}/>;
             }
+            if (dbUser && activeClub?.id === 'main' && termsUid !== dbUser.uid &&
+                !['auth','clubs','pending'].includes(currentView)) {
+                return <ClubTermsGate key={dbUser.uid} uid={dbUser.uid} onAccepted={setTermsUid}/>;
+            }
             if (demoOpen && (guestOpen || dbUser)) return <DemoGames player={effUser} onBack={() => setDemoOpen(false)}/>;
             if (redeemOpen && walletAvailable && dbUser) return <GuestWalletForm
                 onClose={() => setRedeemOpen(false)}
@@ -4319,6 +4324,49 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             key = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
             try { localStorage.setItem(RK_DEVICE_GUEST_KEY, key); } catch {}
             return key;
+        }
+
+        const CLUB_TERMS_VERSION = 'club-2026-12-06-v1';
+        function ClubTermsGate({uid, onAccepted}) {
+            const [state, setState] = useState('loading');
+            const [checked, setChecked] = useState(false);
+            const [error, setError] = useState('');
+            const [attempt, retry] = useState(0);
+            const invoke = action => window.fb.httpsCallable(window.fb.functions, 'rkClubTerms')({
+                action, version:CLUB_TERMS_VERSION, accepted:action === 'accept'
+            });
+            useEffect(() => {
+                let alive = true;
+                setState('loading'); setError('');
+                invoke('status').then(({data}) => {
+                    if (!alive) return;
+                    if (data.accepted && data.version === CLUB_TERMS_VERSION) onAccepted(uid);
+                    else setState('ready');
+                }).catch(() => { if (alive) setState('unavailable'); });
+                return () => { alive = false; };
+            }, [uid,attempt]);
+            const submit = async event => {
+                event.preventDefault();
+                if (!checked || state !== 'ready') return;
+                setState('saving'); setError('');
+                try {
+                    const {data} = await invoke('accept');
+                    if (!data?.accepted || data.version !== CLUB_TERMS_VERSION) throw Error();
+                    onAccepted(uid);
+                } catch {
+                    setError('האישור לא נשמר. אפשר לנסות שוב.'); setState('ready');
+                }
+            };
+            return <GuestPage><form className="max-w-md mx-auto p-5 space-y-4" onSubmit={submit}>
+                <h1 className="text-2xl font-bold">אישור תקנון הקלאב</h1>
+                {state === 'loading' ? <p role="status">בודקים אם כבר אישרת את התקנון…</p> :
+                state === 'unavailable' ? <div><p role="alert">לא הצלחנו לבדוק את האישור.</p><button className="rk-btn" type="button" onClick={()=>retry(n=>n+1)}>ניסיון נוסף</button></div> :
+                <><label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={state==='saving'} onChange={e=>setChecked(e.target.checked)}/>
+                    <span>קראתי את תקנון הקלאב שנשלח אליי בוואטסאפ ואני מסכים לתנאיו.</span></label>
+                    {error && <p role="alert">{error}</p>}
+                    <button className="rk-btn" disabled={!checked || state!=='ready'}>{state==='saving'?'שומרים אישור…':'אישור וכניסה לקלאב'}</button></>}
+                <button className="rk-btn" type="button" onClick={()=>window.fb.signOut(window.fb.auth)}>יציאה מהחשבון</button>
+            </form></GuestPage>;
         }
 
         function GuestNicknameForm({onSave, onBack}) {
@@ -5297,6 +5345,45 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const title={approved:'אושרה',cancelled:'בוטלה',rejected:'נדחתה',pending:'ממתינה'};
             return <section className="rk-office-tools"><h2>בקשות קופה</h2>{!queue&&<form onSubmit={e=>{e.preventDefault();const n=Number(amount)*(direction==='in'?1:-1);if(pending.current?.amount!==n)pending.current={op:'walletSubmit',amount:n,id:crypto.randomUUID()};perform(pending.current);}}><select aria-label="סוג בקשה" value={direction} onChange={e=>D(e.target.value)}><option value="in">טעינת צ׳יפים</option><option value="out">משיכת צ׳יפים</option></select> <input type="number" min=".01" step=".01" required placeholder="סכום" aria-label="סכום" value={amount} onChange={e=>A(e.target.value)}/> <button disabled={busy}>שליחת בקשה לקופה</button></form>}
             {rows.map(r=><article key={r.id}>{r.name} · <bdi>{formatMoney(Math.abs(r.amount))}</bdi> · {r.amount>0?'טעינה':'משיכה'} · {title[r.status]} {r.status==='pending'&&<>{queue&&<button disabled={busy} onClick={()=>perform({op:'transfer',targetUid:r.uid,amount:r.amount,requestId:r.id,walletId:r.id})}>אישור</button>} <button disabled={busy} onClick={()=>perform({op:queue?'walletReject':'walletCancel',id:r.id})}>{queue?'דחייה':'ביטול'}</button></>}</article>)}{!rows.length&&!msg&&<p>אין בקשות קופה להצגה</p>}{msg&&<p role="status">{msg}</p>}</section>;
+        }
+
+        function OwnerBotTarget() {
+            const [data,setData] = useState(null);
+            const [target,setTarget] = useState('');
+            const [busy,setBusy] = useState(false);
+            const [notice,setNotice] = useState('');
+            const [attempt,setAttempt] = useState(0);
+            const call = (action,value) => window.fb.httpsCallable(window.fb.functions,'rkClubTerms')({action,target:value});
+            useEffect(() => {
+                let active = true;
+                setNotice('');
+                call('getTarget').then(({data:result})=>{
+                    if (active) { setData(result); setTarget(String(result.target)); }
+                }).catch(()=>{ if (active) setNotice('טעינת היעד נכשלה'); });
+                return ()=>{active=false;};
+            }, [attempt]);
+            async function save(event) {
+                event.preventDefault();
+                const value = Number(target);
+                if (busy || target.trim()==='' || !Number.isInteger(value) || value<0 || value>100) return;
+                setBusy(true);
+                try {
+                    const {data:result} = await call('setTarget',value);
+                    setData(result);setTarget(String(result.target));setNotice('היעד נשמר למשחקים החדשים.');
+                } catch { setNotice('שמירת היעד נכשלה'); }
+                finally {setBusy(false);}
+            }
+            return <section className="rk-office-tools" dir="rtl">
+                <h2>יעד ניצחונות לבוטים</h2>
+                <p>שלושה בוטים מול שחקן אחד ברמי</p>
+                {data && <form onSubmit={save}>
+                    <label>יעד באחוזים <input type="number" dir="ltr" min="0" max="100" step="1" required value={target} onChange={e=>setTarget(e.target.value)}/></label>
+                    <button disabled={busy || target==='' || Number(target)===data.target}>שמירת יעד</button>
+                    <p>{data.played ? 'בפועל: '+Math.round(100*data.wins/data.played)+'% · '+data.wins+' ניצחונות מתוך '+data.played+' משחקים שהוכרעו' : 'עדיין אין משחקים שהוכרעו עם ההגדרה החדשה.'}</p>
+                </form>}
+                <button type="button" disabled={busy} onClick={()=>setAttempt(v=>v+1)}>רענון נתונים</button>
+                {notice && <p role="status">{notice}</p>}
+            </section>;
         }
 
         function OwnerRakeSummary({user}){
@@ -7825,7 +7912,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
                         <RackManage botAccess={botAccess} botBusy={botBusy} pending={pendingUsers.length} section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={canSetAutoFill(user)?handleToggleBots:undefined} onBlock={blockPhoneDirect}/>
-                        {section==='overview' && <><div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>{canSetAutoFill(user)&&<OwnerRakeSummary key={user.uid} user={user}/>}</>}
+                        {section==='overview' && <><div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>{canSetAutoFill(user)&&<><OwnerRakeSummary key={user.uid} user={user}/><OwnerBotTarget key={user.uid+'-target'}/></>}</>}
                         {['cashier','members'].includes(section) && <CashierDesk members={usersList} user={user} manager={canUseCashier} club={clubSettings} section={section} onSection={setSection} onMember={setPlayerFile} loading={memberListState==='loading'}/>}
                         {section==='report' && <window.RackOffice.Report/>}
                         {section==='wallet' && canUseCashier && <WalletQueue queue user={user}/>}
@@ -10982,7 +11069,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     // חשיבה מהירה: עם 3 בוטים ברצף, 2.5–5 שנ' לכל אחד = עד 15 שנ' המתנה בין
                     // תורים ומרגיש כמו קיפאון. 1.1–2.3 שנ' שומר על תחושת-חיים בלי לעכב את השחקן.
                     const think = 1100 + Math.random() * 1200;
-                    if (srvAuth) {
+                    if (srvAuth || (t.clubId === 'main' && !t.tournamentId && seatedHumans.length === 1 && Object.keys(t.players || {}).length === 4)) {
                         // מצב שרת-מלא: מהלך-הבוט רץ בשרת (botStepTx). פועם עד שהתור מתקדם —
                         // כך כשל-רשת/קר-סטארט נקודתי לא מקפיא את תור-הבוט (ניסיון חוזר כל 2.6 שנ').
                         let busy = false;
