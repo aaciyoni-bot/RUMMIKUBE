@@ -1031,14 +1031,14 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
 <script src="/assets/js/club-report.js?v=240"></script>
 <script src="/assets/js/club-cashier.js?v=251"></script>
-<script src="/assets/js/bot-pace.js?v=252"></script>
+<script src="/assets/js/bot-pace.js?v=253"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-launch-art" role="status" dir="ltr"><picture><source media="(orientation:portrait)" srcset="assets/design/club-blue/launch-phone.webp"><img src="assets/design/club-blue/launch-wide.webp" alt="RUMMIKUBE · BY ORIZIS TECHNOLOGY" width="1600" height="900" fetchpriority="high"></picture></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v252';
+        window.__APP_VER = 'v253';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -8560,7 +8560,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const currentUid = tableState.currentTurn;
                     const currentPlayer = tableState.players?.[currentUid];
                     if (currentPlayer && currentPlayer.isBot) {
-                        const baseThink = Math.max(0,window.RamiBotPace.due(tableState,'pass')-Date.now());
+                        // Start planning immediately so a forced pass can finish at two seconds.
                         const solverAbort = new AbortController();
                         const runBot = async () => {
                             try {
@@ -8589,8 +8589,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     } catch (e) { solved = null; }
                                 }
                                 if (solverAbort.signal.aborted) return;
-                                if (solved || plan) {
-                                    const remaining = window.RamiBotPace.due(currentTbl,'move') - Date.now();
+                                {
+                                    const remaining = window.RamiBotPace.due(currentTbl,solved || plan ? 'move' : 'pass') - Date.now();
                                     if (remaining > 0) await new Promise(done=>setTimeout(done,remaining));
                                     if (solverAbort.signal.aborted) return;
                                 }
@@ -8679,11 +8679,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             // מצב שרת-מלא: פועם עד שהתור מתקדם — כשל-רשת נקודתי לא מקפיא את תור-הבוט.
                             let busy = false;
                             const step = async () => { if (busy) return; busy = true; try { await runBot(); } finally { busy = false; } };
-                            const firstTm = setTimeout(step, baseThink);
+                            const firstTm = setTimeout(step, 0);
                             const iv = setInterval(step, 3000);
                             return () => { solverAbort.abort(); clearTimeout(firstTm); clearInterval(iv); };
                         }
-                        const botTimer = setTimeout(runBot, baseThink);
+                        const botTimer = setTimeout(runBot, 0);
                         return () => { solverAbort.abort(); clearTimeout(botTimer); };
                     }
                 }
