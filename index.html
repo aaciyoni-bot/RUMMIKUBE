@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v246';
+        window.__APP_VER = 'v247';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -5299,6 +5299,33 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             {rows.map(r=><article key={r.id}>{r.name} · <bdi>{formatMoney(Math.abs(r.amount))}</bdi> · {r.amount>0?'טעינה':'משיכה'} · {title[r.status]} {r.status==='pending'&&<>{queue&&<button disabled={busy} onClick={()=>perform({op:'transfer',targetUid:r.uid,amount:r.amount,requestId:r.id,walletId:r.id})}>אישור</button>} <button disabled={busy} onClick={()=>perform({op:queue?'walletReject':'walletCancel',id:r.id})}>{queue?'דחייה':'ביטול'}</button></>}</article>)}{!rows.length&&!msg&&<p>אין בקשות קופה להצגה</p>}{msg&&<p role="status">{msg}</p>}</section>;
         }
 
+        function OwnerRakeSummary({user}){
+            const [data,setData]=useState(null);
+            const [error,setError]=useState(false);
+            const [version,setVersion]=useState(0);
+            useEffect(()=>{
+                if(!canSetAutoFill(user))return;
+                let live=true;
+                setData(null);setError(false);
+                window.fb.httpsCallable(window.fb.functions,'rkOwnerRakeSummary')({}).then(r=>{
+                    if(live){const value=r.data?.recordedRake;if(Number.isFinite(value))setData({rake:value,result:r.data?.mixedComputerResult});else setError(true);}
+                }).catch(()=>{if(live)setError(true);});
+                return ()=>{live=false;};
+            },[user.uid,version]);
+            if(!canSetAutoFill(user))return null;
+            return <section className="glass-panel rounded-2xl p-4 mt-3" dir="rtl" aria-label="סיכום רייק לבעלים">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div><div className="text-amber-200 font-black text-sm">רייק שנרשם בהתחשבנות</div><div className="text-white font-black text-2xl mt-1" dir="ltr">{data===null?'—':formatMoney(data.rake)}</div></div>
+                    <button className="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold" onClick={()=>setVersion(v=>v+1)}>רענון</button>
+                </div>
+                <div className="mt-3 pt-3 border-t border-white/10">
+                    <div className="text-slate-300 font-black text-sm">תוצאת שחקנים ממוחשבים במשחקים משולבים</div>
+                    <div className="text-white font-black text-xl mt-1" dir="ltr">{Number.isFinite(data?.result)?formatMoney(data.result):'—'}</div>
+                </div>
+                <p className="text-xs font-bold text-slate-300 mt-2">{error?'טעינת הנתון נכשלה':data===null?'טוען נתונים…':'לפי רישומי העמלות הקיימים, לפני תיקון שיטת החישוב. ללא טעינות ומשיכות.'}</p>
+            </section>;
+        }
+
         function CashierDesk({members,user,manager,club,section,onSection,onMember,loading}){
             const [report,R]=useState(null),[version,V]=useState(0),[err,E]=useState('');
             useEffect(()=>{let live=true;window.RackOffice.office({op:'report'}).then(r=>{if(live){R(r);E('');}}).catch(e=>{if(live)E(e.message);});return()=>{live=false;};},[user.uid,version]);
@@ -7726,7 +7753,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const statTiles = [
                 { label: 'היתרה שלך', value: formatMoney(user.balance), icon: 'fa-wallet', color: 'text-white' },
                 { label: 'סה"כ אצל שחקנים', value: formatMoney(balanceMembers.reduce((s, p) => s + (Number(p.balance) || 0), 0)), icon: 'fa-users', color: 'text-blue-400' },
-                { label: 'רווחי מועדון (Rake)', value: formatMoney(user.clubProfits || 0), icon: 'fa-building-columns', color: 'text-amber-400' },
                 { label: 'שחקנים רשומים', value: realPlayers.filter(m => canManageAny || m.uid === user.uid || m.agentUid === user.uid).length, icon: 'fa-id-card', color: 'text-emerald-400' },
             ];
             // הערה: הבוטים ממומנים ע"י בעל-הקלאב (הבית), אז אין יותר "קופת בוטים" נפרדת.
@@ -7735,7 +7761,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <div style={{overflowX:"hidden"}} className="rk-page club-admin scrollable-content">
                     <div className="max-w-5xl mx-auto relative z-10">
                         <RackManage botAccess={botAccess} botBusy={botBusy} pending={pendingUsers.length} section={section} onSection={setSection} god={god} canBlock={god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid} count={botTotal?.uid===user.uid?botTotal.total:null} enabled={clubSettings?.botsActive!==false} onCreate={handleCreateBots} onRename={handleRenameBots} onToggle={canSetAutoFill(user)?handleToggleBots:undefined} onBlock={blockPhoneDirect}/>
-                        {section==='overview' && <div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>}
+                        {section==='overview' && <><div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>{canSetAutoFill(user)&&<OwnerRakeSummary key={user.uid} user={user}/>}</>}
                         {['cashier','members'].includes(section) && <CashierDesk members={usersList} user={user} manager={canUseCashier} club={clubSettings} section={section} onSection={setSection} onMember={setPlayerFile} loading={memberListState==='loading'}/>}
                         {section==='report' && <window.RackOffice.Report/>}
                         {section==='wallet' && canUseCashier && <WalletQueue queue user={user}/>}
@@ -7760,7 +7786,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         </div>
 
                         {/* דוח רייק-אמיתי + בוטים-מול-אנושיים — בעלים/GOD */}
-                        {(isOwner || isGodUser(user)) && (
+                        {canSetAutoFill(user) && (
                             <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 mb-6">
                                 <div className="flex items-center justify-between gap-3 flex-wrap">
                                     <div className="font-black text-amber-200 text-sm flex items-center gap-2"><i className="fa-solid fa-chart-pie"></i> רייק המועדון</div>

@@ -1078,6 +1078,31 @@ exports.godSetPhoneBan = onCall(async (request) => {
 // ── דוח מועדון (בעלים/GOD): רייק אמיתי (בלי בוטים) + תוצאת בוטים-מול-אנושיים ──
 // הרייק האמיתי מחושב מיומן-המשחקים (gameLog) — שם נרשמים רק משחקים עם מנצח אנושי,
 // אז משחקי-בוטים-בלבד לא נספרים כלל. apply:true מתקן את מונה-רווח-המועדון לערך האמיתי.
+// Read-only owner accounting summary. Never modifies balances or game settlement.
+exports.rkOwnerRakeSummary = onCall(async (request) => {
+  const email = verifiedEmail(request.auth);
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "צריך להתחבר");
+  if (email !== GOD_EMAILS[0] && !SITE_OWNER_EMAILS_SRV.includes(email)) {
+    throw new HttpsError("permission-denied", "אין הרשאה");
+  }
+  const records = await db.collection("agentLog").where("clubId", "==", "main").get();
+  let recordedCents = 0;
+  records.forEach(doc => {
+    const row = doc.data();
+    const amount = Number(row.amount);
+    if (row.kind === "club" && row.agentUid === "club" && Number.isFinite(amount) && amount > 0) {
+      recordedCents += Math.round(amount * 100);
+    }
+  });
+  const club = (await db.doc("clubs/main").get()).data() || {};
+  let mixedComputerResult = null;
+  if (club.ownerUid) {
+    const owner = (await db.doc(`memberships/${club.ownerUid}_main`).get()).data();
+    if (owner && Number.isFinite(owner.botVsHumanNet)) mixedComputerResult = round2(owner.botVsHumanNet);
+  }
+  return {recordedRake: recordedCents / 100, mixedComputerResult};
+});
+
 exports.godClubStats = onCall(async (request) => {
   const email = verifiedEmail(request.auth);
   const uid = request.auth && request.auth.uid;

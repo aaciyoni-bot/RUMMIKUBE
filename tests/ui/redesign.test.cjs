@@ -156,7 +156,11 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     // The owner sees the ledger's recorded rake beside every member in the cashier.
     w.fb.auth.currentUser={uid:'treasury'};
     w.screens.setAccess({uid:'treasury',owner:true});
+    const priorRakeCallable=w.fb.httpsCallable;
+    w.fb.httpsCallable=(functions,name)=>name==='rkOwnerRakeSummary'?async()=>({data:{recordedRake:72.5,mixedComputerResult:-15}}):priorRakeCallable(functions,name);
     await render(manage({...manager,uid:'treasury',role:'club_owner'}));
+    assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/72\.50/);
+    assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/-15\.00/);
     await click(btn('קופה'));
     const rakeRow=()=>w.document.querySelector('[data-player-id="p1"] .cashier-rake');
     assert.ok(rakeRow());
@@ -167,6 +171,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     w.fb.auth.currentUser={uid:'me'};
     w.screens.setAccess({uid:'me',god:false,primary:false});
     await render(manage(manager));
+    assert.equal(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]'),null);
     await click(btn('קופה'));
     assert.equal(rakeRow(),null);
     await render(null);
