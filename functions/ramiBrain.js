@@ -1,4 +1,4 @@
-/* RUMMIKUBE — Rami (closed rummy) bot brain v2 (SHARED MODULE)
+/* RUMMIKUBE — Rami (closed rummy) bot brain v3 (SHARED MODULE)
  *
  * This exact text lives in TWO places and must stay byte-identical:
  *   • functions/ramiBrain.js              — required by the server bot engine (botStepTx)
@@ -30,7 +30,7 @@
   else root.RamiBotBrain = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var VERSION = 2;
+  var VERSION = 3;
   var COLORS = ['#ef4444', '#3b82f6', '#f59e0b', '#0c1322'];
   var JOK = '☻';
   var isJ = function (t) { return !!t && t.val === JOK; };
@@ -78,7 +78,15 @@
       if (ja) return 0;
       return Number(a.val) - Number(b.val) || COLORS.indexOf(a.color) - COLORS.indexOf(b.color);
     });
-    var keyOf = function (arr) { return arr.map(function (t) { return isJ(t) ? 'J' : t.val + '.' + t.color; }).sort().join('|'); };
+    // Memoize subsets of the original physical tiles, not merely their faces.
+    // Equal faces can have different IDs; returning another copy's object would
+    // corrupt a discard candidate or a simulated hand.
+    var indexes = new Map(tiles.map(function (t, i) { return [t, i]; }));
+    var keyOf = tiles.length <= 30 ? function (arr) {
+      var mask = 0;
+      for (var i = 0; i < arr.length; i++) mask |= 1 << indexes.get(arr[i]);
+      return mask;
+    } : function (arr) { return arr.map(function (t) { return indexes.get(t); }).join(','); };
     var memo = {};
     var cands = function (arr) {
       var out = [], a = arr[0], jokerIdx = [], i;
@@ -102,8 +110,11 @@
       }
       var byVal = {};
       for (i = 1; i < arr.length; i++) { var t2 = arr[i]; if (!isJ(t2) && t2.color === c) { var vv = Number(t2.val); if (byVal[vv] == null) byVal[vv] = i; } }
+      // No candidate run can contain more than the distinct faces and jokers
+      // present in this subset. Skip impossible lengths before scanning gaps.
+      var maxLength = Math.min(13, 1 + Object.keys(byVal).length + J);
       var runs = function (loStart, hiEnd, top) {
-        for (var lo = loStart; lo <= (top ? 12 : v); lo++) for (var hi = (top ? 13 : v); hi <= hiEnd; hi++) {
+        for (var lo = loStart; lo <= (top ? 12 : v); lo++) for (var hi = (top ? 13 : v), last = Math.min(hiEnd, lo + maxLength - 1 - (top ? 1 : 0)); hi <= last; hi++) {
           var len = hi - lo + 1 + (top ? 1 : 0); if (len < 3 || len > 13) continue;
           var missing = 0, idx2 = [0];
           for (var val = lo; val <= hi; val++) { if (!top && val === v) continue; if (byVal[val] != null) idx2.push(byVal[val]); else missing++; }
@@ -113,8 +124,10 @@
           if (meld.length >= 3 && validateGroup(meld)) out.push(idx2.slice());
         }
       };
-      runs(1, 13, false);
-      if (v === 1) runs(2, 13, true); // "1" high: 12-13-1
+      if (maxLength >= 3) {
+        runs(1, 13, false);
+        if (v === 1) runs(2, 13, true);
+      } // "1" high: 12-13-1
       return out;
     };
     var solve = function (arr) {
@@ -137,10 +150,10 @@
   }
 
   // 15 tiles: which tile can be discarded to leave a complete 14? (null if none)
-  function goOutTile(hand15, prefer) {
+  function goOutTile(hand15, prefer, partition) {
     var tiles = (hand15 || []).filter(Boolean);
     if (tiles.length < 2) return null;
-    var p = bestPartition(tiles);
+    var p = partition || bestPartition(tiles);
     // A minimum-points partition is not necessarily the partition that permits
     // one discard. Only rule out a win when even its minimum deadwood exceeds
     // the value of every possible single discard.
@@ -186,7 +199,7 @@
     env = env || {};
     var rnd = env.rnd || Math.random;
     var nowMs = env.now || function () { return Date.now(); };
-    var MAX_ROUNDS = env.maxRounds || 24;   // rollouts per candidate (upper bound)
+    var MAX_ROUNDS = env.maxRounds || 40;   // rollouts per candidate (upper bound)
     var MAX_SIM_TURNS = env.maxSimTurns || 14;
 
     // Everything the bot can legally see, digested once per decision.
@@ -209,12 +222,17 @@
       var bumpSet = function (v2, c2, w) { for (var q = 0; q < 4; q++) if (COLORS[q] !== c2) bump(v2, COLORS[q], 3 * w); bump(v2 - 1, c2, 4 * w); bump(v2 + 1, c2, 4 * w); bump(v2 - 2, c2, 2 * w); bump(v2 + 2, c2, 2 * w); bump(v2, c2, 2 * w); };
       var cool = function (v2, c2, w) { for (var q = 0; q < 4; q++) if (COLORS[q] !== c2) bump(v2, COLORS[q], -1.5 * w); bump(v2 - 1, c2, -2 * w); bump(v2 + 1, c2, -2 * w); bump(v2, c2, -3 * w); };
       var players = ctx.players || {};
+      var order = Object.keys(players).sort(), meAt = order.indexOf(ctx.me);
+      var next = meAt >= 0 && order.length > 1 ? order[(meAt + 1) % order.length] : null;
       Object.keys(players).forEach(function (u) {
         var p = players[u]; if (u === ctx.me || !p) return;
         nOpp++;
         var picks = (p.picked || []).filter(Boolean);
         var closeness = Math.min(1, 0.16 * picks.length + prog * 0.6);
         if (closeness > threat) threat = closeness;
+        // Only the next seat can directly take our discard. Other seats still
+        // inform how urgent it is to complete our own hand.
+        if (next !== null && u !== next) return;
         var base = 0.5 + closeness * 1.2;
         picks.forEach(function (t, i) { if (isJ(t)) return; bumpSet(Number(t.val), t.color, base * (i >= picks.length - 3 ? 1.6 : 1)); });
         (p.passed || []).filter(Boolean).forEach(function (t) { if (!isJ(t)) cool(Number(t.val), t.color, 0.8); });
@@ -230,7 +248,7 @@
       if (!tile) return 0;
       if (isJ(tile)) return 6;
       var k = key(tile);
-      if ((2 - (A.gone[k] || 0)) <= 0) return -0.15; // dead identity: nobody can use it
+      // The tile being discarded itself is available to complete a set/run.
       var d = (A.hot[k] || 0) * (0.06 + 0.22 * A.threat);
       var v = Number(tile.val); if (v === 1 || v === 13) d -= 0.1;
       return Math.max(-0.1, Math.min(2.5, d));
@@ -270,8 +288,11 @@
           if (va === vb && a.color !== b.color) { for (var q2 = 0; q2 < 4; q2++) if (COLORS[q2] !== a.color && COLORS[q2] !== b.color) prob = Math.max(prob || 0, A.avail(va + '.' + COLORS[q2])); }
           else if (a.color === b.color) {
             var d = Math.abs(va - vb);
-            if (d === 1) { var lo2 = Math.min(va, vb), hi2 = Math.max(va, vb); prob = Math.max(lo2 > 1 ? A.avail((lo2 - 1) + '.' + a.color) : 0, hi2 < 13 ? A.avail((hi2 + 1) + '.' + a.color) : 0); }
+            if (d === 1) { var lo2 = Math.min(va, vb), hi2 = Math.max(va, vb); prob = Math.max(lo2 > 1 ? A.avail((lo2 - 1) + '.' + a.color) : 0, hi2 < 13 ? A.avail((hi2 + 1) + '.' + a.color) : A.avail('1.' + a.color)); }
             else if (d === 2) prob = A.avail(((va + vb) / 2) + '.' + a.color);
+            else if (Math.min(va, vb) === 1 && Math.max(va, vb) >= 12) {
+              prob = A.avail((25 - Math.max(va, vb)) + '.' + a.color);
+            }
           }
           if (prob != null && prob > bestProb) { bestProb = prob; bestJ = j; }
         }
@@ -288,25 +309,19 @@
       return Math.max(0, dist - jok * 1.5);
     }
 
-    // Discard candidates for a 15-hand: every leftover tile, plus removable ends
-    // of long melds (they keep the hand complete). Returns [{drop, rest}].
+    // A single minimum-deadwood partition can hide a much better rearrangement.
+    // Pre-rank every distinct non-joker discard using a fresh exact partition.
     function candidates(hand15) {
-      var p = bestPartition(hand15);
-      var out = [];
-      // Winning discards are checked separately, before any candidate is played.
+      var seen = {}, out = [];
       var hasNumber = hand15.some(function (t) { return !isJ(t); });
-      var push = function (t) {
+      hand15.forEach(function (t) {
         if (hasNumber && isJ(t)) return;
+        var face = isJ(t) ? 'J' : key(t);
+        if (seen[face]) return;
+        seen[face] = true;
         out.push({ drop: t, rest: hand15.filter(function (x) { return x !== t; }) });
-      };
-      p.leftover.forEach(push);
-      for (var i = 0; i < p.melds.length; i++) {
-        var m = p.melds[i];
-        if (m.length < 4) continue;
-        for (var k = 0; k < m.length; k++) { var r = m.slice(0, k).concat(m.slice(k + 1)); if (validateGroup(r)) push(m[k]); }
-      }
-      if (!out.length) hand15.forEach(push);
-      return { p15: p, cands: out };
+      });
+      return out;
     }
 
     // Greedy discard for a simulated 15-hand: ONE solve, then the partition after
@@ -316,6 +331,7 @@
       var best = null, bestD = Infinity, i, k;
       for (i = 0; i < p.leftover.length; i++) {
         var L = p.leftover[i];
+        if (isJ(L)) continue;
         var d = needDist(A, { melds: p.melds, leftover: p.leftover.filter(function (x) { return x !== L; }) });
         if (d < bestD) { bestD = d; best = L; }
       }
@@ -324,13 +340,13 @@
         if (m.length < 4) continue;
         for (k = 0; k < m.length; k++) {
           var r = m.slice(0, k).concat(m.slice(k + 1));
-          if (!validateGroup(r)) continue;
+          if (isJ(m[k]) || !validateGroup(r)) continue;
           var melds2 = p.melds.slice(); melds2[i] = r;
           var d2 = needDist(A, { melds: melds2, leftover: p.leftover });
           if (d2 < bestD) { bestD = d2; best = m[k]; }
         }
       }
-      if (!best) best = h15[0];
+      if (!best) best = h15.find(function (t) { return !isJ(t); }) || h15[0];
       return h15.filter(function (x) { return x !== best; });
     }
 
@@ -343,7 +359,7 @@
       for (var d = 1; d <= lim; d++) {
         var h15 = h.concat([seq[d - 1]]);
         var p15 = bestPartition(h15);
-        if (p15.leftover.length <= 1 && goOutTile(h15)) return d;
+        if (goOutTile(h15, null, p15)) return d;
         h = greedyDiscard(A, h15, p15);
         p = p15;
       }
@@ -370,13 +386,13 @@
     // Score every discard from a 15-hand: expected turns + danger. Time-boxed.
     function scoreDiscards(A, hand15, budgetMs) {
       var t0 = nowMs();
-      var cs = candidates(hand15);
       var go = goOutTile(hand15, function (t) { return dangerTurns(A, t); });
       if (go) return { goOut: true, drop: go, rest: hand15.filter(function (x) { return x !== go; }), value: 0 };
+      var cs = candidates(hand15);
       // cheap pre-ranking, then paired rollouts on the top few
-      var ranked = cs.cands.map(function (c) { var p14 = bestPartition(c.rest); return { c: c, nd: needDist(A, p14) + dangerTurns(A, c.drop) * 0.5 }; });
+      var ranked = cs.map(function (c) { var p14 = bestPartition(c.rest); return { c: c, nd: needDist(A, p14) + dangerTurns(A, c.drop) * 0.5 }; });
       ranked.sort(function (a, b) { return a.nd - b.nd; });
-      var top = ranked.slice(0, Math.min(6, ranked.length));
+      var top = ranked.slice(0, Math.min(8, ranked.length));
       var means = evalHands(A, top.map(function (x) { return x.c.rest; }), budgetMs, t0);
       var best = null, bestV = Infinity;
       for (var k = 0; k < top.length; k++) {
@@ -404,9 +420,9 @@
       // TOGETHER with the current 14-hand (= a blind deck draw) under the same
       // draw sequences, so deck-vs-pile is a paired comparison.
       var cs = candidates(h15);
-      var ranked = cs.cands.map(function (c) { var p14 = bestPartition(c.rest); return { c: c, nd: needDist(A, p14) + dangerTurns(A, c.drop) * 0.5 }; });
+      var ranked = cs.map(function (c) { var p14 = bestPartition(c.rest); return { c: c, nd: needDist(A, p14) + dangerTurns(A, c.drop) * 0.5 }; });
       ranked.sort(function (a, b) { return a.nd - b.nd; });
-      var tops = ranked.slice(0, Math.min(4, ranked.length));
+      var tops = ranked.slice(0, Math.min(6, ranked.length));
       var hands = [A.hand].concat(tops.map(function (x) { return x.c.rest; }));
       var means = evalHands(A, hands, budget, t0);
       var deckV = means[0];

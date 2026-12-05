@@ -10,6 +10,7 @@ on:
       - 'functions/ramiRematchWiring.patch'
       - 'functions/tileAutoFillWiring.patch'
       - 'functions/ramiClockParityWiring.patch'
+      - 'functions/ramiBrain.js'
 
 permissions:
   contents: read
@@ -43,6 +44,11 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiForceMoveSrv --project rummikube-5c138 --non-interactive
+      - name: Deploy regular closed table decision engine
+        if: ${{ contains(github.event.head_commit.message, '[brain]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:ramiBotStepSrv,functions:botTick --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch

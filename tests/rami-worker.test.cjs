@@ -11,7 +11,7 @@ function setup(mode) {
   let worker, blob, timer, terminated = 0, revoked = 0, fallbackCalls = 0;
   const context = {
     AbortController, Blob,
-    window: { RamiBotBrain: { create(options) { fallbackCalls++; assert.equal(options.maxRounds, 2); return B.create(options); } } },
+    window: { RamiBotBrain: { create(options) { fallbackCalls++; assert.equal(Object.keys(options).length,0); return B.create(options); } } },
     document: { getElementById: () => ({ textContent: brainSource }) },
     URL: { createObjectURL(b) { blob = b; return 'blob:test'; }, revokeObjectURL() { revoked++; } },
     setTimeout(fn) { timer = fn; return 1; }, clearTimeout() {},
@@ -59,7 +59,7 @@ test('worker deadline terminates heavy search and retains a legal immediate win'
   assert.equal((await p).goOut, true);
   assert.deepEqual(s.counts(), { terminated: 1, revoked: 1, fallbackCalls: 1 });
 });
-test('unsupported workers use only the reduced fallback budget', async () => {
+test('unsupported workers keep the regular decision settings', async () => {
   const s = setup('unsupported'), h = winning(), top = h.pop();
   assert.equal((await s.decide('decideDraw', { hand: h, discard: [top], players: {}, me: 'bot' })).take, 'discard');
   assert.equal(s.counts().fallbackCalls, 1);

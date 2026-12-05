@@ -30,3 +30,15 @@ test('returned winning discards agree with exhaustive checks on seeded near-comp
   if(drop)assert.ok(B.bestPartition(h.filter(x=>x!==drop)).complete);
  }
 });
+test('the partition and winning discard conserve each physical duplicate tile',()=>{
+ const [red,blue,orange,black]=B.COLORS;
+ const h=[t(2,red),t(2,blue),t(2,black),t(4,black),t(5,black),t('☻',red),t(7,black),t(2,orange),t(2,black),t(2,red),t(8,black),t(9,black),t(10,black),t(11,black)];
+ const p=B.bestPartition(h);
+ assert.ok(p.complete);
+ assert.deepEqual([...p.melds.flat(),...p.leftover].map(tile=>tile.id).sort(),h.map(tile=>tile.id).sort());
+ const hand=h.concat(t(13,blue));
+ const result=brain().decideDiscard({discard:[],players:{},me:'player'},hand);
+ assert.equal(result.goOut,true);
+ assert.deepEqual([...result.rest,result.drop].map(tile=>tile.id).sort(),hand.map(tile=>tile.id).sort());
+ assert.ok(B.bestPartition(result.rest).complete);
+});
