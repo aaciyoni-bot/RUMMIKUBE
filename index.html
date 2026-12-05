@@ -1013,7 +1013,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 
 </style>
 <link rel="stylesheet" href="assets/css/club-ui.css?v=242">
-<link rel="stylesheet" href="assets/css/club-screens.css?v=202">
+<link rel="stylesheet" href="assets/css/club-screens.css?v=248">
 <link rel="stylesheet" href="assets/css/approved-game-design.css?v=199">
 <link rel="stylesheet" href="assets/css/rami-table.css?v=240">
 <script src="assets/js/table-orientation.js?v=219"></script>
@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v247';
+        window.__APP_VER = 'v248';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4816,14 +4816,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <RackMotif game={game}/><span className="rk-table-info"><span>{game==='rami'?'רמי':'רמי הורדות'}</span><strong>{rackAmount(table.minBuyIn)} <small>נק׳</small></strong><small>{charge}{mine?' · המקום שלך':table.phase==='playing'?' · לצפייה':''}</small></span>
                 <span className={'rk-ring'+(seats===cap?' full':'')} style={{'--occupied':Math.min(100,100*seats/cap)+'%'}} aria-label={seats+' מתוך '+cap+' מקומות תפוסים'}><b>{seats}/{cap}</b></span>
             </button>
-                {onDelete && <button className="rk-remove" onClick={onDelete} aria-label="מחיקת שולחן">×</button>}</div>;
+                {onDelete && <button type="button" className="rk-close-table" onClick={onDelete}>סגירת שולחן</button>}</div>;
         }
-        function RackActiveTables({tables,game,fee,onWatch}) {
+        function RackActiveTables({tables,game,fee,onWatch,onClose}) {
             const playing = tables.filter(t=>t.type===game);
             if (!playing.length) return null;
             return <section className="rk-active-tables" aria-labelledby={'playing-'+game} dir="rtl">
                 <h2 id={'playing-'+game}>שולחנות פעילים</h2>
-                <ul className="rk-table-grid">{playing.map(t=><li key={t.docId}><RackTableRow table={t} game={game} fee={fee} onJoin={()=>onWatch(t.docId)}/></li>)}</ul>
+                <ul className="rk-table-grid">{playing.map(t=><li key={t.docId}><RackTableRow table={t} game={game} fee={fee} onJoin={()=>onWatch(t.docId)} onDelete={onClose && !t.tournamentId ? ()=>onClose([t]) : null}/></li>)}</ul>
             </section>;
         }
         function canOpenManagement(user){
@@ -6254,6 +6254,62 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 setShowCreateRummy(false); showToast("שולחן רמי הורדות נפתח!", "success");
             };
 
+            const closingRef = useRef(false);
+            const [closing, setClosing] = useState(false);
+            const [closeReport, setCloseReport] = useState('');
+            const openForClose = tileTables.filter(t => t.phase !== 'closed');
+            const closeTileTables = async (targets) => {
+                if (closingRef.current || !targets.length || !targets.every(t => canManageGame(user, t.type))) return;
+                if (!window.confirm(`לסגור ${targets.length === 1 ? 'את השולחן' : targets.length + ' שולחנות'} עכשיו ולהחזיר את יתרות השולחן לשחקנים?`)) return;
+                closingRef.current = true;
+                setClosing(true);
+                setCloseReport('');
+                let closed = 0;
+                const failures = [];
+                try {
+                    for (const table of targets) {
+                        try {
+                            await window.fb.runTransaction(window.fb.db, async tx => {
+                                const ref = window.fb.doc(window.fb.db, 'tables', table.docId);
+                                const snapshot = await tx.get(ref);
+                                if (!snapshot.exists()) return;
+                                const current = snapshot.data();
+                                if (current.phase === 'closed') return;
+                                if (current.type !== table.type || current.tournamentId || (current.clubId || 'main') !== CLUB_ID)
+                                    throw new Error('סוג השולחן או המועדון השתנה');
+                                const bank = current.bank || {};
+                                const people = current.players || {};
+                                const credits = [];
+                                for (const uid of new Set([...Object.keys(bank), ...Object.keys(people)])) {
+                                    if (people[uid]?.isBot || uid.startsWith('bot_')) continue;
+                                    const amount = bank[uid] ?? people[uid]?.stack ?? 0;
+                                    if (!Number.isFinite(amount) || amount < 0) throw new Error('יתרת שולחן לא תקינה');
+                                    if (!amount) continue;
+                                    const member = await tx.get(memDoc(uid, CLUB_ID));
+                                    if (!member.exists()) throw new Error('חסר ארנק להחזר');
+                                    const wallet = member.data();
+                                    if (wallet.isBot) continue;
+                                    if (wallet.mergedInto || !Number.isFinite(wallet.balance)) throw new Error('נדרשת בדיקת ארנק');
+                                    credits.push([member.ref, round2(wallet.balance + amount)]);
+                                }
+                                for (const [wallet, balance] of credits) tx.update(wallet, {balance});
+                                tx.delete(ref);
+                            });
+                            closed++;
+                        } catch (err) {
+                            failures.push(table.docId + ' (' + fnErr(err) + ')');
+                        }
+                    }
+                    const result = `נסגרו ${closed} מתוך ${targets.length} שולחנות` +
+                        (failures.length ? '. הסגירה נכשלה עבור ' + failures.join(', ') : '');
+                    setCloseReport(result);
+                    showToast(result, failures.length ? 'error' : 'success');
+                } finally {
+                    closingRef.current = false;
+                    setClosing(false);
+                }
+            };
+
             const handleDelete = async (e, t) => {
                 e.stopPropagation();
                 const playersCount = Object.keys(t.players || {}).length;
@@ -6302,6 +6358,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return (
                 <div className="rk-page scrollable-content">
                     <div className={browsing?"rk-list-body rk-directory":"rk-list-body rk-dashboard"}>
+                        {canManageGame(user,'rami') && canManageGame(user,'rummikub') && (
+                            <div className="rk-close-all" dir="rtl">
+                                <button type="button" className="rk-close-table" disabled={closing || !openForClose.length} onClick={()=>closeTileTables(openForClose)}>
+                                    {closing ? 'סוגר שולחנות…' : 'סגירת כל השולחנות (' + openForClose.length + ')'}
+                                </button>
+                            </div>
+                        )}
+                        {closeReport && <p role="status" dir="rtl">{closeReport}</p>}
                         {!browsing && <RackHome user={user} onDemo={onDemo} avatar={avatarUrl(user)} version={APP_VER.toUpperCase()} level={'דרגה '+playerLevel(user.stats,user.joinedAt).level} tables={availableTileTables} activeTables={liveTileTables} mine={myTileTable} onResume={resumeTile} onGame={chooseGame} showToast={showToast}>
                             {bonusEnabled && <div className="flex justify-center gap-2"><BonusButton emoji="🎫" label="גירוד שבועי" readyText="גרד" lastAt={user.lastScratchAt} hours={SCR_HOURS} onClick={()=>{setScrOpen(true);setScr(null);}}/><BonusButton emoji="🎁" label="בונוס יומי" readyText="סובב" lastAt={user.lastBonusAt} hours={22} onClick={()=>{setBonusOpen(true);setBonusSpin(null);}}/></div>}
                         </RackHome>}
@@ -6777,7 +6841,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     </div>
                                 )}
 
-                                <RackActiveTables tables={liveTileTables} game="rummikub" fee={clubRake} onWatch={setWatchTableId}/>
+                                <RackActiveTables tables={liveTileTables} game="rummikub" fee={clubRake} onWatch={setWatchTableId} onClose={canManageGame(user,'rummikub') ? closeTileTables : null}/>
                                 {(() => {
                                     const sizes = [...new Set(rummyTables.map(t => Number(t.maxPlayers) || 4))].sort((a, b) => a - b);
                                     const shown = rummyTables.filter(t => rtab === 'all' || Number(t.maxPlayers) === rtab);
@@ -6802,7 +6866,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         </div>
                                     )}
                                     <div className="tbl-list rk-table-grid">
-                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rummikub" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRummy(t)} onDelete={canManageGame(user,'rummikub')?e=>handleDelete(e,t):null}/>)}
+                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rummikub" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRummy(t)} onDelete={canManageGame(user,'rummikub')?()=>closeTileTables([t]):null}/>)}
                                         {shown.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">אין כרגע מקומות פנויים בשולחנות רמי הורדות.</div>}
                                     </div>
                                     </>
@@ -6900,7 +6964,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     );
                                 })()}
 
-                                <RackActiveTables tables={liveTileTables} game="rami" fee={clubRake} onWatch={setWatchTableId}/>
+                                <RackActiveTables tables={liveTileTables} game="rami" fee={clubRake} onWatch={setWatchTableId} onClose={canManageGame(user,'rami') ? closeTileTables : null}/>
                                 {(() => {
                                     const sizes = [...new Set(ramiTables.map(t => Number(t.maxPlayers) || 4))].sort((a, b) => a - b);
                                     const shown = ramiTables.filter(t => ratab === 'all' || Number(t.maxPlayers) === ratab);
@@ -6924,7 +6988,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         </div>
                                     )}
                                     <div className="tbl-list rk-table-grid">
-                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rami" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRami(t)} onDelete={canManageGame(user,'rami')?e=>handleDelete(e,t):null}/>)}
+                                        {shown.map(t=><RackTableRow key={t.docId} table={t} game="rami" fee={clubRake} mine={!!t.players?.[user.uid]} onJoin={()=>onJoinRami(t)} onDelete={canManageGame(user,'rami')?()=>closeTileTables([t]):null}/>)}
                                         {shown.length === 0 && <div className="text-center py-16 text-slate-500 font-bold glass-panel rounded-3xl border-dashed">אין כרגע מקומות פנויים בשולחנות רמי.</div>}
                                     </div>
                                     </>
