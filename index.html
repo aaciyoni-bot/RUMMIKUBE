@@ -1031,13 +1031,14 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
 <script src="/assets/js/club-report.js?v=240"></script>
 <script src="/assets/js/club-cashier.js?v=251"></script>
+<script src="/assets/js/bot-pace.js?v=252"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
     <div id="rk-initial" class="rk-connection rk-launch-art" role="status" dir="ltr"><picture><source media="(orientation:portrait)" srcset="assets/design/club-blue/launch-phone.webp"><img src="assets/design/club-blue/launch-wide.webp" alt="RUMMIKUBE · BY ORIZIS TECHNOLOGY" width="1600" height="900" fetchpriority="high"></picture></div>
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v251';
+        window.__APP_VER = 'v252';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2300,8 +2301,8 @@ function closedWeekEntry(weeks, start) {
             const d = generateDeck();
             const uids = Object.keys(players).sort();
             const np = {};
-            uids.forEach(uid => { np[uid] = { ...players[uid], cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0 }; });
-            return { players: np, deck: d, discard: [d.pop()], phase: 'playing', currentTurn: uids[0], turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: mult || 1, freshReq: null };
+            uids.forEach(uid => { np[uid] = { ...players[uid], picked: [], passed: [], threw: [], recentThrows: null, cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0 }; });
+            return { players: np, deck: d, discard: [d.pop()], botDrewAt:null, clockClosedStock:null, settlePending:null, phase: 'playing', currentTurn: uids[0], turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: mult || 1, freshReq: null };
         };
         const RAMI_FRESH_CAP = 8;
 
@@ -2386,7 +2387,11 @@ function closedWeekEntry(weeks, start) {
             for (let set=0; set<2; set++) { for(let c=0; c<4; c++) { for(let v=1; v<=13; v++) d.push({id:`t_${set}_${c}_${v}_${Math.random().toString(36).slice(2,8)}`, val:v, color:colors[c]}); } }
             d.push({id:`j1_${Math.random().toString(36).slice(2,8)}`, val:'☻', color:'#ef4444'});
             d.push({id:`j2_${Math.random().toString(36).slice(2,8)}`, val:'☻', color:'#0c1322'});
-            return d.sort(()=>Math.random()-0.5);
+            for (let i=d.length-1;i>0;i--) {
+                const j=Math.floor(Math.random()*(i+1));
+                [d[i],d[j]]=[d[j],d[i]];
+            }
+            return d;
         };
 
         /* צבע הדיו על האבן.
@@ -8555,11 +8560,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const currentUid = tableState.currentTurn;
                     const currentPlayer = tableState.players?.[currentUid];
                     if (currentPlayer && currentPlayer.isBot) {
-                        /* תור בוט אנושי: זמן חשיבה לפי אופי וגודל המהלך, סיכוי
-                           לפספס מהלך (חוץ ממהלך מנצח), לפעמים מוריד רק חלק,
-                           ויודע "להשאיל" אבן מהלוח להשלמת קומבינציה. */
-                        const skill = botSkillOf(currentUid);
-                        const baseThink = 3500 + (1 - skill) * 3000 + Math.random() * 2000;
+                        const baseThink = Math.max(0,window.RamiBotPace.due(tableState,'pass')-Date.now());
                         const solverAbort = new AbortController();
                         const runBot = async () => {
                             try {
@@ -8567,7 +8568,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 const tblSnap = await window.fb.getDoc(tblRef);
                                 if (!tblSnap.exists()) return;
                                 const currentTbl = tblSnap.data();
-                                if (currentTbl.currentTurn !== currentUid || currentTbl.phase !== 'playing') return;
+                                if (currentTbl.currentTurn !== currentUid || currentTbl.turnStartedAt !== tableState.turnStartedAt || currentTbl.phase !== 'playing') return;
 
                                 const bot = currentTbl.players[currentUid];
                                 const rack = bot.cards || [];
@@ -8588,6 +8589,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     } catch (e) { solved = null; }
                                 }
                                 if (solverAbort.signal.aborted) return;
+                                if (solved || plan) {
+                                    const remaining = window.RamiBotPace.due(currentTbl,'move') - Date.now();
+                                    if (remaining > 0) await new Promise(done=>setTimeout(done,remaining));
+                                    if (solverAbort.signal.aborted) return;
+                                }
                                 // Another client may have advanced the turn while the worker ran.
                                 const latestSnap = await window.fb.getDoc(tblRef);
                                 if (solverAbort.signal.aborted || !latestSnap.exists()) return;
@@ -8597,8 +8603,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     const placedIds = new Set(solved.placed.map(t => t.id));
                                     const solvedRack = rack.map(t => (t && placedIds.has(t.id)) ? null : t);
                                     const solvedBoard = solved.groups.map(g => newBoardGroup(autoSortRun([...g])));
-                                    if (solvedRack.filter(Boolean).length === 0) { if (srvAuth) await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard: solvedBoard, newRack: solvedRack }); await settleWin(currentUid, solvedBoard); return; }
-                                    if (srvAuth) { await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard: solvedBoard, newRack: solvedRack }); return; }
+                                    if (solvedRack.filter(Boolean).length === 0) { if (srvAuth) await callFn('rummyMoveSrv', { tableId: tableState.id, expectedTurn:currentTbl.turnStartedAt, newBoard: solvedBoard, newRack: solvedRack }); await settleWin(currentUid, solvedBoard); return; }
+                                    if (srvAuth) { await callFn('rummyMoveSrv', { tableId: tableState.id, expectedTurn:currentTbl.turnStartedAt, newBoard: solvedBoard, newRack: solvedRack }); return; }
                                     await window.fb.updateDoc(tblRef, {
                                         board: solvedBoard,
                                         [`players.${currentUid}.cards`]: solvedRack,
@@ -8640,11 +8646,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     // רשת ביטחון: הלוח כולו חייב להיות חוקי אחרי המהלך
                                     if (newBoard.every(g => validateGroup(g.tiles))) {
                                         if (newRack.filter(Boolean).length === 0) {
-                                            if (srvAuth) await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard, newRack });
+                                            if (srvAuth) await callFn('rummyMoveSrv', { tableId: tableState.id, expectedTurn:currentTbl.turnStartedAt, newBoard, newRack });
                                             await settleWin(currentUid, newBoard); // הבוט סיים - זכה
                                             return;
                                         }
-                                        if (srvAuth) { await callFn('rummyMoveSrv', { tableId: tableState.id, newBoard, newRack }); return; }
+                                        if (srvAuth) { await callFn('rummyMoveSrv', { tableId: tableState.id, expectedTurn:currentTbl.turnStartedAt, newBoard, newRack }); return; }
                                         await window.fb.updateDoc(tblRef, {
                                             board: newBoard,
                                             [`players.${currentUid}.cards`]: newRack,
@@ -8658,7 +8664,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 }
 
                                 // אין מהלך - משיכה מהקופה והעברת תור
-                                if (srvAuth) { await callFn('rummyDrawSrv', { tableId: tableState.id }); return; }
+                                if (srvAuth) { await callFn('rummyDrawSrv', { tableId: tableState.id, expectedTurn:currentTbl.turnStartedAt }); return; }
                                 const newDeck = [...(currentTbl.deck || [])];
                                 const tile = newDeck.length > 0 ? newDeck.pop() : null;
                                 const newRack = [...rack];
@@ -10994,7 +11000,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const GRACE = 5; // שניות מעבר לזמן-התור לפני שחרור כפוי
                 // בוט אמור לזוז תוך שניות בודדות (מוח-הבוט חושב ~1–2.3 שנ'). אם עברו 11 שנ' והוא
                 // עדיין לא זז — משהו נתקע (טרנזקציה שנכשלה בשקט), משחררים מיד במקום לחכות טיימר-אנושי.
-                const BOT_MAX = 11;
+                const BOT_MAX = 18;
                 // חסין-לשעונים: מודדים את ההמתנה כמרווח *מקומי* מרגע שהמכשיר הזה ראה את התור,
                 // ולא לפי turnStartedAt (שנקבע ע"י שעון של מכשיר אחר). אחרת, כשהשעונים של שני
                 // הטלפונים אינם מסונכרנים, מכשיר-היריב חושב שהתור "פג" וחוטף אותו 400ms אחרי
@@ -11080,17 +11086,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 {
                     const cu = t.currentTurn; const cp = t.players?.[cu];
                     if (!cp || !cp.isBot) return;
-                    // חשיבה מהירה: עם 3 בוטים ברצף, 2.5–5 שנ' לכל אחד = עד 15 שנ' המתנה בין
-                    // תורים ומרגיש כמו קיפאון. 1.1–2.3 שנ' שומר על תחושת-חיים בלי לעכב את השחקן.
-                    const think = 1100 + Math.random() * 1200;
-                    if (srvAuth || (t.clubId === 'main' && !t.tournamentId && seatedHumans.length === 1 && Object.keys(t.players || {}).length === 4)) {
-                        // מצב שרת-מלא: מהלך-הבוט רץ בשרת (botStepTx). פועם עד שהתור מתקדם —
-                        // כך כשל-רשת/קר-סטארט נקודתי לא מקפיא את תור-הבוט (ניסיון חוזר כל 2.6 שנ').
-                        let busy = false;
-                        const step = async () => { if (busy) return; busy = true; try { await callFn('ramiBotStepSrv', { tableId: t.id }); } catch (e) {} finally { busy = false; } };
-                        const firstTm = setTimeout(step, think);
-                        const iv = setInterval(step, 2600);
-                        return () => { clearTimeout(firstTm); clearInterval(iv); };
+                    const think = Math.max(0,window.RamiBotPace.due(t)-Date.now());
+                    if (srvAuth || (t.clubId === 'main' && !t.tournamentId)) {
+                        let cancelled = false, timer;
+                        const step = async () => {
+                            if (cancelled) return;
+                            try { await callFn('ramiBotStepSrv', {tableId:t.id, expectedTurn:t.turnStartedAt, expectedPhase:t.turnPhase || 'draw'}); } catch (e) {}
+                            if (!cancelled) timer = setTimeout(step,1500);
+                        };
+                        timer = setTimeout(step,think);
+                        return () => { cancelled = true; clearTimeout(timer); };
                     }
                     const botAbort = new AbortController();
                     const tm = setTimeout(async () => {
@@ -11312,7 +11317,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     }, think);
                     return () => { clearTimeout(tm); botAbort.abort(); };
                 }
-            }, [t && t.phase, t && t.currentTurn, tableDocId, isBotDriver, srvAuth]);
+            }, [t?.phase, t?.currentTurn, t?.turnStartedAt, t?.turnPhase, t?.botDrewAt, tableDocId, isBotDriver, srvAuth]);
 
             // המנהיג מגיב לפריש עבור הבוטים — אחד בכל פעם. בוט חכם *לא* מסכים לחלוקה-מחדש
             // כשיש לו יד טובה (הוא קרוב לרדת): פריש מאפס את היתרון שלו ומכפיל ×2. עם יד
