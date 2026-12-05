@@ -99,7 +99,7 @@ test('same device reuses one zero-chip guest and adding sign-in preserves the pl
     const db = store({'memberships/agent_main':{role:'agent', status:'approved', balance:20}});
     const call = createGuestWallet({db, auth:{createCustomToken:async uid => 'token:' + uid}, HttpsError, now:() => 1000});
     const request = (op, data = {}, uid) => call({auth:uid ? {uid} : undefined, data:{op, ...data}, rawRequest:{ip:'test'}});
-    assert.deepEqual(await request('status'), {available:true, signup:true, deviceGuest:true, guestNickname:true});
+    assert.deepEqual(await request('status'), {available:true, signup:true, deviceGuest:true, guestNickname:true, playerSuspension:true});
     await assert.rejects(request('deviceGuest', {key:'public-player-id'}), {code:'invalid-argument'});
 
     const key = 'ab'.repeat(32);
@@ -178,4 +178,24 @@ test('a nickname creates one searchable guest and stays with the same ID after f
     assert.equal(db.values.get('memberships/'+existingUid+'_main').username, 'אורחת');
     assert.equal(db.values.get('users/'+existingUid).playerId, oldPlayer.playerId);
     assert.deepEqual(await request('deviceGuest', {...legacyEntry, chooseNickname:true}), legacy);
+});
+
+test('owners can suspend and resume one player without changing the wallet or a separate ban', async () => {
+    const db = store({'clubs/main':{ownerUid:'owner'},'memberships/p_main':{role:'player',status:'approved',balance:300}});
+    let disabled=false, revocations=0;
+    const service=createGuestWallet({db,HttpsError,auth:{
+        getUser:async()=>({disabled}),updateUser:async(_,change)=>{disabled=change.disabled;},
+        revokeRefreshTokens:async()=>{revocations++;},
+    }});
+    const perform=(uid,suspended,targetUid='p')=>service({auth:{uid,token:{}},data:{op:'playerSuspension',targetUid,suspended}});
+    await assert.rejects(perform('visitor',true),{code:'permission-denied'});
+    await assert.rejects(perform('owner',true,'owner'),{code:'invalid-argument'});
+    await perform('owner',true);
+    assert.equal(disabled,true);
+    assert.deepEqual(db.values.get('memberships/p_main'),{role:'player',status:'suspended',balance:300});
+    await perform('owner',true);assert.equal(revocations,1);
+    await perform('owner',false);assert.equal(disabled,false);
+    assert.equal(db.values.get('memberships/p_main').status,'approved');
+    disabled=true;
+    await assert.rejects(perform('owner',false),{code:'failed-precondition'});
 });

@@ -296,17 +296,71 @@ function createGuestWallet({db, auth, HttpsError, now = Date.now}) {
         return registration ? {...result, token: registration.token} : result;
     }
 
+    async function setPlayerSuspended(input, request) {
+        const actor = request.auth?.uid;
+        if (!actor) fail("unauthenticated", "צריך להתחבר");
+        const email = request.auth.token?.email_verified === true ? String(request.auth.token.email || "").toLowerCase() : "";
+        const club = read(await db.doc("clubs/main").get());
+        const owners = ["aaci.yoni@gmail.com", "liorabrgel1991@gmail.com"];
+        if (!owners.includes(email) && club?.ownerUid !== actor) fail("permission-denied", "נדרשת הרשאת בעלים");
+        const target = input.targetUid;
+        if (typeof target !== "string" || !target || target.length > 128 || target.includes("/") ||
+            target === actor || target === club?.ownerUid || typeof input.suspended !== "boolean")
+            fail("invalid-argument", "יש לבחור שחקן");
+        const suspended = input.suspended;
+        const member = memberRef(target);
+        const control = privateRef("suspensions", target);
+        const player = await auth.getUser(target);
+        if (player.emailVerified && [...owners, "info.bagso@gmail.com"].includes(String(player.email).toLowerCase()))
+            fail("permission-denied", "אין אפשרות להשהות בעלים");
+        const operation = randomBytes(16).toString("hex");
+        const desired = suspended ? "suspended" : "approved";
+        const lock = await db.runTransaction(async tx => {
+            const [membership, saved] = await Promise.all([tx.get(member), tx.get(control)]);
+            const m = read(membership), state = read(saved);
+            if (!m || m.mergedInto || m.isBot || !["player", undefined, null].includes(m.role) ||
+                !["approved", "suspended"].includes(m.status)) fail("failed-precondition", "הפעולה זמינה לשחקן מאושר או מושהה בלבד");
+            if (state?.until > now()) fail("aborted", "הפעולה כבר מתבצעת. נסו שוב בעוד רגע");
+            if (player.disabled && !state?.managed) fail("failed-precondition", "החשבון חסום בנפרד");
+            if (m.status === desired && player.disabled === suspended) return false;
+            if (!suspended && !state?.managed) fail("failed-precondition", "אין השהיה שניתן להסיר");
+            tx.set(control, {operation, until:now()+180000, managed:true});
+            return true;
+        });
+        if (!lock) return {suspended};
+        try {
+            await auth.updateUser(target, {disabled:suspended});
+            if (suspended) await auth.revokeRefreshTokens(target);
+            await db.runTransaction(async tx => {
+                const [saved, membership] = await Promise.all([tx.get(control), tx.get(member)]);
+                if (read(saved)?.operation !== operation) fail("aborted", "הפעולה השתנתה");
+                const current = read(membership);
+                if (!current || current.mergedInto || !["approved","suspended"].includes(current.status))
+                    fail("failed-precondition", "מצב השחקן השתנה. רעננו את הקופה");
+                tx.update(member,{status:desired});
+                tx.set(control,{managed:suspended, changedAt:now(), by:actor});
+            });
+        } catch (err) {
+            await db.runTransaction(async tx => {
+                if (read(await tx.get(control))?.operation === operation) tx.update(control,{until:0});
+            });
+            throw err;
+        }
+        return {suspended};
+    }
+
     return async request => {
         const input = request.data || {};
         const uid = request.auth?.uid;
         const at = now();
         switch (input.op) {
+            case "playerSuspension": return setPlayerSuspended(input, request);
             case "status":
                 signingReady ??= tokenFor("guest_wallet_readiness").then(() => true).catch(() => {
                     signingReady = null;
                     return false;
                 });
-                return {available: await signingReady, signup: true, deviceGuest: true, guestNickname: true};
+                return {available: await signingReady, signup: true, deviceGuest: true, guestNickname: true, playerSuspension: true};
             case "deviceGuest": return deviceGuest(input, request, at);
             case "guestNickname": return nameExistingGuest(input, uid);
             case "signup": return signup(input, request, at);
