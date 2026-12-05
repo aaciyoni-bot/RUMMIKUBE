@@ -1,12 +1,12 @@
 (function (root) {
   'use strict';
-  // The same inline brain runs in a disposable worker. Never run its 650ms
-  // search on the rendering thread; constrained browsers get two short rollouts.
+  // The same full brain runs in a disposable worker. The fallback retains the
+  // normal search settings when a browser cannot start the worker.
   function fallback(method, context, hand, signal) {
     if (signal && signal.aborted || !root.RamiBotBrain) return null;
     try {
-      const brain = root.RamiBotBrain.create({ maxRounds: 2, maxSimTurns: 6 });
-      return brain[method](Object.assign({}, context, { budgetMs: 40 }), hand);
+      const brain = root.RamiBotBrain.create({});
+      return brain[method](Object.assign({ budgetMs: 650 }, context), hand);
     } catch (_) { return null; }
   }
   function decide(method, context, hand, signal) {
