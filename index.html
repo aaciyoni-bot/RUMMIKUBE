@@ -1037,7 +1037,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v242';
+        window.__APP_VER = 'v243';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2099,6 +2099,29 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
         };
 
         const GAME_LABEL = (g) => (GAMES.find(x => x.id === g) || {}).label || g;
+        const isGameResultLog = row => typeof row.game === 'string' && row.game !== '' &&
+            !['cashier', 'adjust', 'test_credit'].includes(row.game);
+        function summarizeWalletMovements(rows) {
+            const totals = { deposits: 0, withdrawals: 0, adjustments: 0, adjustmentCount: 0 };
+            for (const row of rows) {
+                const amount = Number(row.profit) || 0;
+                if (row.game === 'cashier') {
+                    const field = amount < 0 ? 'withdrawals' : 'deposits';
+                    totals[field] = round2(totals[field] + Math.abs(amount));
+                } else if (row.game === 'adjust' || row.game === 'test_credit') {
+                    totals.adjustments = round2(totals.adjustments + amount);
+                    totals.adjustmentCount++;
+                }
+            }
+            return totals;
+        }
+        function PlayerWalletTotals({ totals }) {
+            return <div className="rk-wallet-summary border-t border-white/10 mt-2 pt-2 grid grid-cols-2 gap-2 text-[11px] text-slate-300 font-bold">
+                <div>טעינת צ׳יפים <b className="block text-slate-200 text-sm" dir="ltr">{formatMoney(totals.deposits)}</b></div>
+                <div>משיכות <b className="block text-slate-200 text-sm" dir="ltr">{formatMoney(totals.withdrawals)}</b></div>
+                {totals.adjustmentCount > 0 && <div className="col-span-2">התאמות וזיכויים <b dir="ltr">{formatMoney(totals.adjustments)}</b></div>}
+            </div>;
+        }
 
         // חלוקת רייק: חלקו של כל שחקן משויך-סוכן הולך לסוכן לפי האחוז, היתרה לבית
         const computeAgentCuts = async (rake, uids) => {
@@ -5004,7 +5027,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const cutoff = ltab === 'week' ? Date.now() - 7 * 24 * 3600 * 1000 : 0;
                     const agg = {};
                     (logAll || []).forEach(e => {
-                        if (!e.uid || (e.at || 0) < cutoff) return;
+                        if (!e.uid || (e.at || 0) < cutoff || !isGameResultLog(e)) return;
                         if (gtab !== 'all' && e.game !== gtab) return;
                         if (!agg[e.uid]) agg[e.uid] = { uid: e.uid, username: e.username || '', profit: 0, games: 0, wins: 0 };
                         agg[e.uid].profit = round2(agg[e.uid].profit + (Number(e.profit) || 0));
@@ -5106,11 +5129,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 } catch(e) { showToast("שגיאה בשמירה", "error"); }
             };
             const periodStats = (from, to) => {
-                const rows = (log || []).filter(e => (e.at || 0) >= from && (!to || e.at < to));
+                const periodRows = (log || []).filter(e => (e.at || 0) >= from && (!to || e.at < to));
+                const rows = periodRows.filter(isGameResultLog);
                 const profit = round2(rows.reduce((a, e) => a + (Number(e.profit) || 0), 0));
                 const byGame = {};
                 rows.forEach(e => { const g = e.game || '?'; byGame[g] = byGame[g] || { n: 0, p: 0 }; byGame[g].n++; byGame[g].p = round2(byGame[g].p + (Number(e.profit) || 0)); });
-                return { games: rows.length, profit, wins: rows.filter(e => (e.profit || 0) > 0).length, byGame };
+                return { games: rows.length, profit, wins: rows.filter(e => (e.profit || 0) > 0).length, byGame, wallet: summarizeWalletMovements(periodRows) };
             };
             const cyc0 = cycleStartIL(0), cyc1 = cycleStartIL(1);
             const periods = log === null ? null : [
@@ -5119,9 +5143,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 ['30 יום אחרונים', periodStats(Date.now() - 30 * 24 * 3600 * 1000, null)],
             ];
             const lifetime = mem.stats || {};
-            const GAME_HEB = { rummikub: 'רמי הורדות', poker: 'פוקר', durak: 'דוראק', shesh: 'שש-בש', president: 'פרזידנט', yaniv: 'יניב', bridge: "ברידג'", gin: "ג'ין רמי", twist: 'טוויסט', ofc: 'פוקר סיני', tournament: 'טורניר', adjust: 'תיקון' };
+            const GAME_HEB = { rami: 'רמי', rummikub: 'רמי הורדות', poker: 'פוקר', durak: 'דוראק', shesh: 'שש-בש', president: 'פרזידנט', yaniv: 'יניב', bridge: "ברידג'", gin: "ג'ין רמי", twist: 'טוויסט', ofc: 'פוקר סיני', tournament: 'טורניר', adjust: 'תיקון' };
             // יומן גולמי: 300 השורות האחרונות, חדש למעלה
-            const rawLog = useMemo(() => (log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300), [log]);
+            const rawLog = useMemo(() => (log || []).filter(isGameResultLog).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300), [log]);
+            const walletLog = useMemo(() => (log || []).filter(e => ['cashier', 'adjust', 'test_credit'].includes(e.game)).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300), [log]);
             return ReactDOM.createPortal(
                 <div dir="rtl" className="fixed inset-0 z-[320] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-3" onClick={onClose}>
                     <div onClick={e=>e.stopPropagation()} className="glass-panel rounded-3xl p-5 max-w-lg w-full max-h-[88vh] overflow-y-auto">
@@ -5132,7 +5157,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <div className="text-slate-400 text-xs font-bold truncate" dir="ltr">{mem.email || ''}</div>
                                 <div className="text-[11px] font-bold mt-0.5">
                                     {mem.agentUid ? <span className="text-purple-300">🤝 סוכן: {agentName(mem.agentUid)} ({mem.agentPct || 0}%)</span> : <span className="text-slate-500">ללא שיוך סוכן</span>}
-                                    <span className="text-emerald-400 mr-2" dir="ltr">{formatMoney(mem.balance || 0)}</span>
+                                    <span className="text-slate-300 mr-2">יתרה נוכחית: <b className="text-emerald-400" dir="ltr">{formatMoney(mem.balance || 0)}</b></span>
                                 </div>
                             </div>
                             <button onClick={onClose} className="text-slate-500 hover:text-white shrink-0"><i className="fa-solid fa-xmark text-lg"></i></button>
@@ -5151,12 +5176,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         ) : (
                             <div className="space-y-3">
                                 {periods.map(([label, st]) => (
-                                    <div key={label} className="bg-slate-950/60 border border-white/5 rounded-2xl p-3">
+                                    <div key={label} className="rk-player-period bg-slate-950/60 border border-white/5 rounded-2xl p-3">
                                         <div className="flex items-center justify-between mb-1.5">
                                             <span className="text-slate-300 font-black text-xs">{label}</span>
-                                            <span className={`font-black text-sm ${st.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`} dir="ltr">{st.profit > 0 ? '+' : ''}{formatMoney(st.profit)}</span>
+                                            <span className={`rk-period-game-profit font-black text-sm ${st.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`} dir="ltr">{st.profit > 0 ? '+' : ''}{formatMoney(st.profit)}</span>
                                         </div>
-                                        <div className="text-[11px] text-slate-500 font-bold">{st.games} משחקים · {st.wins} ברווח</div>
+                                        <div className="text-[11px] text-slate-400 font-bold">תוצאת משחקים · {st.games} משחקים · {st.wins} ברווח</div>
                                         {Object.keys(st.byGame).length > 0 && (
                                             <div className="flex flex-wrap gap-1.5 mt-2">
                                                 {Object.entries(st.byGame).map(([g, v]) => (
@@ -5164,10 +5189,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                                 ))}
                                             </div>
                                         )}
+                                        <PlayerWalletTotals totals={st.wallet} />
                                     </div>
                                 ))}
                                 <div className="bg-slate-950/60 border border-amber-500/20 rounded-2xl p-3 flex items-center justify-between">
-                                    <span className="text-amber-300 font-black text-xs">כל הזמנים</span>
+                                    <span className="text-amber-300 font-black text-xs">משחקים · כל הזמנים</span>
                                     <span className="text-[11px] text-slate-400 font-bold">{lifetime.gamesPlayed || 0} משחקים · {lifetime.gamesWon || 0} ניצחונות · <span className={`${(lifetime.totalProfit || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-black`} dir="ltr">{(lifetime.totalProfit || 0) > 0 ? '+' : ''}{formatMoney(lifetime.totalProfit || 0)}</span></span>
                                 </div>
                                 {rawLog.length > 0 && (
@@ -5185,6 +5211,16 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                         </div>
                                     </div>
                                 )}
+                                {walletLog.length > 0 && <div className="bg-slate-950/60 border border-white/5 rounded-2xl p-3">
+                                    <div className="text-slate-300 font-black text-xs mb-2">יומן תנועות ארנק ({walletLog.length})</div>
+                                    <div className="max-h-56 overflow-y-auto flex flex-col gap-1">
+                                        {walletLog.map((e, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold bg-slate-900/50 rounded-lg px-2.5 py-1.5 text-slate-300">
+                                            <span dir="ltr">{new Date(e.at || 0).toLocaleDateString('he-IL')} {new Date(e.at || 0).toLocaleTimeString('he-IL', {hour:'2-digit', minute:'2-digit'})}</span>
+                                            <span>{e.game === 'cashier' ? (Number(e.profit) < 0 ? 'משיכה' : 'טעינה') : 'התאמה / זיכוי'}</span>
+                                            <b dir="ltr">{formatMoney(e.game === 'cashier' ? Math.abs(Number(e.profit) || 0) : Number(e.profit) || 0)}</b>
+                                        </div>)}
+                                    </div>
+                                </div>}
                             </div>
                         )}
                     </div>
@@ -5758,12 +5794,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // הדוח נטען מעצמו - בלי כפתור "טען דוח"
             useEffect(() => { loadLogs(); }, []);
 
-            const filtered = (logs || []).filter(l => {
-                if (fGame !== 'all' && l.game !== fGame) return false;
+            const entriesInDate = (logs || []).filter(l => {
                 if (fFrom && l.at < new Date(fFrom).getTime()) return false;
                 if (fTo && l.at > new Date(fTo).getTime() + 24 * 3600 * 1000) return false;
                 return true;
             });
+            const filtered = entriesInDate.filter(l => isGameResultLog(l) && (fGame === 'all' || l.game === fGame));
             const totalsByGame = {};
             filtered.forEach(l => {
                 if (!totalsByGame[l.game]) totalsByGame[l.game] = { count: 0, profit: 0 };
@@ -5896,6 +5932,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             {logs !== null && (
                                 <React.Fragment>
                                     {filtered.length > 1 && <BankrollGraph rows={filtered} />}
+                                    {fGame === 'all' && <PlayerWalletTotals totals={summarizeWalletMovements(entriesInDate)} />}
                                     <div className="flex flex-wrap gap-3 mb-4">
                                         {Object.entries(totalsByGame).map(([g, t]) => (
                                             <div key={g} className="bg-slate-900/70 border border-white/5 rounded-2xl px-4 py-2.5">
@@ -7096,7 +7133,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const logs = data.logs.filter(inWk);
                 const ownerUid = clubSettings?.ownerUid || (data.mems.find(m => [ROLES.CLUB_OWNER, ROLES.SUPER_ADMIN].includes(m.role)) || {}).uid || '';
                 const byUid = {};
-                logs.forEach(l => { if (!l.uid) return; byUid[l.uid] = byUid[l.uid] || { result: 0, rake: 0, n: 0 }; const b = byUid[l.uid]; b.result = round2(b.result + (Number(l.profit) || 0)); b.rake = round2(b.rake + (Number(l.rake) || 0)); b.n++; });
+                logs.forEach(l => { if (!l.uid || (!isGameResultLog(l) && l.game !== 'adjust')) return; byUid[l.uid] = byUid[l.uid] || { result: 0, rake: 0, n: 0 }; const b = byUid[l.uid]; b.result = round2(b.result + (Number(l.profit) || 0)); b.rake = round2(b.rake + (Number(l.rake) || 0)); if (isGameResultLog(l)) b.n++; });
                 // רייק אמיתי מרכזי: סכום הרייק של השחקנים ממשחקי-אדם בלבד (gameLog; בוטים אינם
                 // נרשמים שם), *בלי* בעל-הקלאב — הוא חשוף לרייק שלו דרך השורה שלו, אך אינו נכלל
                 // בסיכום המרכזי. (בעבר חושב מ-agentLog שכלל גם בוטים → ניפוח ל-~16k.)
@@ -7434,7 +7471,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 setExporting(true);
                 try {
                     const s = await window.fb.getDocs(window.fb.collection(window.fb.db, "gameLog"));
-                    let all = s.docs.map(d => d.data());
+                    let all = s.docs.map(d => d.data()).filter(isGameResultLog);
                     if (expFrom) all = all.filter(l => l.at >= new Date(expFrom).getTime());
                     if (expTo) all = all.filter(l => l.at <= new Date(expTo).getTime() + 24 * 3600 * 1000);
                     all.sort((a, b) => (a.at || 0) - (b.at || 0));

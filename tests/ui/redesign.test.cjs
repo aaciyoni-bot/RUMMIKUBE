@@ -24,7 +24,7 @@ const dir = path.join(__dirname,'../..');
 w.eval(fs.readFileSync(require('node:path').join(__dirname,'../../assets/js/table-orientation.js'),'utf8'));
 for(const js of ['club-cashier','club-report'])w.eval(fs.readFileSync(path.join(dir,'assets/js/'+js+'.js'),'utf8'));
 const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
-const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, useTableOrientation, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
+const source = html.match(/<script type="text\/babel">([\s\S]*?)<\/script>/)[1].replace(/const root = ReactDOM.createRoot[\s\S]*$/, `window.screens={GuidedTable,lessonPosition,guidedOpen,guidedClosed,LobbyView, BackofficeView, PlayerFileModal, useTableOrientation, canOpenManagement, setAccess:value=>{currentTableAccess=value;}};`);
 w.eval(babel.transformSync(source,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
 const root = w.ReactDOM.createRoot(w.document.getElementById('root'));
 const btn = label => [...w.document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===label);
@@ -172,6 +172,28 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     await render(manage({...manager,role:'agent'}));await click(btn('שחקנים'));
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
     assert.equal(btn('+ הטען צ׳יפים'),undefined);
+    const beforePlayerLog = w.fb.getDocs;
+    const now = Date.now();
+    const logs = [
+        ...[300,300,300,-100,-100,-100,-100,-100,-100,-100].map(profit=>({game:'rami',profit,at:now})),
+        {game:'cashier',profit:500,at:now},
+    ];
+    w.fb.getDocs = async () => ({docs:logs.map(l=>({data:()=>l}))});
+    await render(h(w.screens.PlayerFileModal,{mem:{uid:'p1',username:'Rina',balance:700,stats:{gamesPlayed:10,gamesWon:3,totalProfit:200}},agentName:()=>'',canEdit:false,onClose:noop,showToast:noop}));
+    const current = w.document.querySelector('.rk-player-period');
+    assert.equal(current.querySelector('.rk-period-game-profit').textContent,'+200.00');
+    assert.match(current.textContent,/10 משחקים · 3 ברווח/);
+    assert.match(current.querySelector('.rk-wallet-summary').textContent,/טעינת צ׳יפים 500.00משיכות 0.00/);
+    assert.match(body(),/יתרה נוכחית: 700.00/);
+    assert.match(body(),/יומן משחקים \(10\)/);
+    assert.match(body(),/יומן תנועות ארנק \(1\)/);
+    logs.splice(0, logs.length, {game:'cashier',profit:500,at:now}, {game:'cashier',profit:-100,at:now}, {game:'adjust',profit:50,at:now});
+    await render(h(w.screens.PlayerFileModal,{mem:{uid:'p2',username:'Other player',balance:450},agentName:()=>'',canEdit:false,onClose:noop,showToast:noop}));
+    const fundedOnly = w.document.querySelector('.rk-player-period');
+    assert.equal(fundedOnly.querySelector('.rk-period-game-profit').textContent,'0.00');
+    assert.match(fundedOnly.textContent,/0 משחקים · 0 ברווח/);
+    assert.match(fundedOnly.querySelector('.rk-wallet-summary').textContent,/טעינת צ׳יפים 500.00משיכות 100.00התאמות וזיכויים 50.00/);
+    w.fb.getDocs = beforePlayerLog;
     const orientation=({phase})=>w.screens.useTableOrientation({phase,id:'seat'},'seat',noop);
     w.innerWidth=390;w.innerHeight=820;
     await render(h(orientation,{phase:'playing'}));
