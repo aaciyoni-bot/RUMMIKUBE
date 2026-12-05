@@ -8,22 +8,25 @@
   }
   function action(table) {
     if (table.type === 'rummikub') return 'pass';
+    if (table.tournamentId || (table.clubId && table.clubId !== 'main')) return 'move';
     if (table.turnPhase === 'discard') return 'discard';
     const pile = table.discard?.length || 0;
     return !pile || (!table.deck?.length && pile === 1) ? 'forced-draw' : 'draw';
   }
   function due(table, kind = action(table)) {
     const start = Number(table.turnStartedAt) || 0;
-    const afterDraw = kind === 'discard' && Number(table.botDrewAt) >= start && table.botDrewAt;
-    const anchor = afterDraw || start;
-    const quick = kind === 'pass' || kind === 'forced-draw';
-    const sample = fraction([table.currentTurn,start,table.type,kind].join('|'));
-    const duration = quick ? 1700 + 700*sample : 5000 + 10000*sample;
+    if (kind === 'pass' || kind === 'forced-draw') return start + 2000;
+
+    // One deadline for the complete turn. Drawing, retrying or reconnecting
+    // never starts a new thinking interval.
+    const key = [table.currentTurn,start,table.type].join('|');
     const seconds = Number(table.players?.[table.currentTurn]?.missed) >= 2 ? 10 : Number(table.turnSeconds) || 40;
-    const reserve = kind === 'draw' || kind === 'forced-draw' ? Math.min(5000,seconds*400) : 750;
-    const budget = start + seconds*1000 - reserve - anchor;
-    // Give a late-arriving draw its own visible pause even after a disconnected clock.
-    return anchor + Math.round(Math.min(duration,Math.max(1700,budget)));
+    const turnMs = Math.min(9000 + Math.round(6000*fraction(key)), Math.max(2000,seconds*1000-500));
+    if (kind === 'draw') {
+      const drawShare = 0.36 + 0.16*fraction(key+'|draw');
+      return start + Math.round(turnMs*drawShare);
+    }
+    return start + turnMs;
   }
   const api = {action,due};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

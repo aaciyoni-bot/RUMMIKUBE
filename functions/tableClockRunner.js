@@ -40,7 +40,10 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       if (table.type === "rummikub") {
         const move = TableClock.planOpenTurn(table, rawCards, {validateGroup, groupPoints:groupPointsSrv, firstMeldMin:RUMMY_FIRST_MELD_MIN});
         if (!move) return {kind:"invalid-turn"};
-        if (current.isBot && ["move","won"].includes(move.kind) && now < require("./botPace").due(table,"move")) return null;
+        if (current.isBot && ["move","won"].includes(move.kind)) {
+          const dueAt = require("./botPace").due(table,"move");
+          if (Date.now() < dueAt) return {dueAt};
+        }
         if (move.kind === "won") {
           const finalPlayers = {...players, [uid]:{...current, cards:[]}};
           const out = await settleRummyTx(tx, ref, {...table, board:move.board, players:finalPlayers}, uid);
@@ -106,17 +109,18 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
     });
     if (result?.kind === "open-won") await logRummySettle(result.out, result.uid, ref.id);
     if (result?.kind === "closed-won") await logRamiSettle(result.out, result.uid, ref.id);
-    return result?.kind;
+    return result?.dueAt ? result : result?.kind;
   }
 
   // Browser drivers can still move sooner. This worker applies any overdue turns even
   // with no clients, and compares the turn snapshot again inside its transaction.
   async function runSweep() {
-    const end = Date.now() + 48000;
+    const end = Date.now() + 59500;
     const totals = {};
     let hadTables = false;
     let oldestAdvancedSeconds = 0;
     const skipped = new Set();
+    const moveDeadlines = new Map();
     const loadBots = autoFill?.botPool();
     do {
       const now = Date.now();
@@ -131,7 +135,9 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
           const due = Math.min(Number(next) || endedAt + VOTE_MS, endedAt + VOTE_MS);
           return [{doc, table, due, rematch:true}];
         }
-        const due = TableClock.deadline(table, now);
+        let due = TableClock.deadline(table, now);
+        const pending = moveDeadlines.get(doc.id);
+        if (due !== null && pending?.turn === table.turnStartedAt && pending.uid === table.currentTurn) due = Math.max(due,pending.dueAt);
         return due === null ? [] : [{doc, table, due}];
       });
       if (!tasks.length) break;
@@ -145,13 +151,21 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         }));
         results.forEach((result,index) => {
           const kind = result.status === "fulfilled" ? result.value : "failed";
+          if (kind?.dueAt) {
+            const task = due[i+index];
+            moveDeadlines.set(task.doc.id,{turn:task.table.turnStartedAt,uid:task.table.currentTurn,dueAt:kind.dueAt});
+            return;
+          }
           if (kind) totals[kind] = (totals[kind] || 0) + 1;
           if (kind === "failed" || (typeof kind === "string" && kind.startsWith("invalid"))) skipped.add(due[i+index].doc.id);
           else if (kind && !due[i+index].rematch && !due[i+index].fill) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
         });
       }
-      if (Date.now() + 4000 >= end) break;
-      await waitForSweep(4000);
+      // Wake at the next known action, including the second half of a closed turn.
+      const next = tasks.reduce((earliest,t) => t.due > now ? Math.min(earliest,t.due) : earliest, end);
+      const sleepMs = Math.min(due.length ? 350 : 4000, Math.max(50,next-Date.now()), end-Date.now());
+      if (sleepMs <= 0) break;
+      await waitForSweep(sleepMs);
     } while (Date.now() < end);
     if (hadTables) console.info("table-clock sweep", {totals, oldestAdvancedSeconds});
   }

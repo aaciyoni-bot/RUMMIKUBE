@@ -58,7 +58,7 @@ test('two callers cannot draw twice or discard early, and a stale action cannot 
   await ctx.step('t',expected);assert.equal(table.players.a.cards.length,15);
   const planned=store.get('tables/t/server/botMove');
   const second={...expected,phase:'discard'}, dropAt=pace.due(table);
-  assert.ok(dropAt-drawAt>=5000 && dropAt-drawAt<=15000);
+  assert.ok(dropAt>drawAt && dropAt-expected.stamp<=15000);
   tick(dropAt-1);await ctx.step('t',second);assert.equal(table.currentTurn,'a');
   tick(dropAt);await ctx.step('t',second);assert.equal(table.discard.at(-1).id,planned.dropId);
   assert.equal(new Set(allTiles(table).map(t=>t.id)).size,106);
@@ -67,20 +67,22 @@ test('two callers cannot draw twice or discard early, and a stale action cannot 
   tick(pace.due(next));await ctx.step('t',{turn:'a',stamp:next.turnStartedAt,phase:'draw'});
   assert.notEqual(store.get('tables/t/server/botMove').deckKey,planned.deckKey);
 });
-test('turn delay varies between turns, remains stable across retries and fits a short clock',()=>{
-  const samples=new Set();
-  for(let i=1;i<100;i++){
-    const t={type:'rami',currentTurn:'a',turnStartedAt:1000*i,turnSeconds:40,discard:[{}],deck:[{}]};
-    const delay=pace.due(t)-t.turnStartedAt;samples.add(delay);
-    assert.ok(delay>=5000 && delay<=15000);
-    assert.equal(pace.due({...t}),pace.due(t));
-    const quick=pace.due({...t,discard:[]})-t.turnStartedAt;
-    assert.ok(quick>=1700 && quick<=2400);
-    const short={...t,turnSeconds:10};
-    short.botDrewAt=pace.due(short);short.turnPhase='discard';
-    assert.ok(pace.due(short)<short.turnStartedAt+10000);
+test('whole-turn deadlines average twelve seconds, cap at fifteen and give forced actions two',()=>{
+  let elapsed=0;
+  for(let i=1;i<=10000;i++){
+    const start=1800000000000+i*7919;
+    const t={type:'rami',currentTurn:'bot'+(i%3),turnStartedAt:start,turnSeconds:40,discard:[{}],deck:[{}]};
+    const drawn=pace.due(t), finish=pace.due({...t,turnPhase:'discard',botDrewAt:drawn});
+    const ms=finish-start;
+    assert.ok(ms>=9000 && ms<=15000 && drawn<finish);
+    assert.equal(pace.due({...t,turnPhase:'discard',botDrewAt:start+16000}),finish);
+    assert.equal(pace.due(t,'move'),finish);
+    assert.equal(pace.due(t,'pass')-start,2000);
+    assert.equal(pace.due({...t,discard:[]})-start,2000);
+    assert.ok(pace.due({...t,turnSeconds:10},'discard')<start+10000);
+    elapsed+=ms;
   }
-  assert.ok(samples.size>90);
+  assert.ok(Math.abs(elapsed/10000-12000)<60);
 });
 test('continue vote starts a clean hand on the same table and preserves its balances',async()=>{
   const {ctx,start} = fixture(), table=start(), ended=1800000000100;
