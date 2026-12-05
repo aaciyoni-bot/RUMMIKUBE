@@ -151,8 +151,26 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         ? (next({docs:[{id:'treasury_main',data:()=>({uid:'treasury',balance:600,status:'approved',username:'קופה'})},{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
         : originalSnapshot(key,next,...rest);
     const originalCallable=w.fb.httpsCallable;
-    w.fb.httpsCallable=(functions,name)=>name==='rkClubOffice'?async args=>{calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
+    w.fb.httpsCallable=(functions,name)=>name==='rkClubOffice'?async args=>{if(args.op==='report')return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
     const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'treasury'},showToast:msg=>toasts.push(msg)});
+    // The owner sees the ledger's recorded rake beside every member in the cashier.
+    w.fb.auth.currentUser={uid:'treasury'};
+    w.screens.setAccess({uid:'treasury',owner:true});
+    await render(manage({...manager,uid:'treasury',role:'club_owner'}));
+    await click(btn('קופה'));
+    const rakeRow=()=>w.document.querySelector('[data-player-id="p1"] .cashier-rake');
+    assert.ok(rakeRow());
+    assert.match(rakeRow().textContent,/רייק מדווח במחזור60\.00/);
+    assert.match(w.document.querySelector('[data-player-id="p1"] .cashier-wallet').textContent,/25\.00/);
+    // Managers and players must not see this new field, even if a report supplies it.
+    await render(null);
+    w.fb.auth.currentUser={uid:'me'};
+    w.screens.setAccess({uid:'me',god:false,primary:false});
+    await render(manage(manager));
+    await click(btn('קופה'));
+    assert.equal(rakeRow(),null);
+    await render(null);
+
     await render(manage(manager));
     const route=w.location.href;
     await click(btn('שחקנים'));

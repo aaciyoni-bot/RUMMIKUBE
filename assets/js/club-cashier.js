@@ -8,7 +8,7 @@
   const role=m=>['club_owner','manager'].includes(m.role)?'manager':m.role==='super_admin'?'sa':m.role==='agent'?'agent':'player';
   const human=m=>!m.isBot&&!String(m.uid).startsWith('bot_');
   const definitive=e=>/^(?:functions\/)?(?:invalid-argument|failed-precondition|permission-denied|unauthenticated|not-found|resource-exhausted)$/.test(e.code||'');
-  function Cashier({members=[],treasury,accounting,loading,error,onRefresh,onBack,onSettlement,onManage,onWallet,onMember,avatarUrl,canTransfer=false,clubId,viewerId='',initialTab='trade',call}){
+  function Cashier({members=[],treasury,accounting,loading,error,onRefresh,onBack,onSettlement,onManage,onWallet,onMember,avatarUrl,canTransfer=false,showRake=false,clubId,viewerId='',initialTab='trade',call}){
     const {createElement:h,useState,useRef,useEffect}=root.React;
     const [tab,setTab]=useState(initialTab),[search,setSearch]=useState(''),[sort,setSort]=useState('balance'),[filter,setFilter]=useState('all'),[applicants,setApplicants]=useState(false);
     const [selected,setSelected]=useState([]),[expanded,setExpanded]=useState(null),[draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(null);
@@ -76,6 +76,7 @@
         h('button',{type:'button',className:'cashier-person','aria-expanded':isOpen,onClick:()=>setExpanded(isOpen?null:m.uid)},h('img',{src:avatarUrl?avatarUrl(m):m.photo||'assets/avatars/av-bussinesman.webp',alt:'',loading:'lazy',decoding:'async',className:'cashier-avatar'}),h('span',null,h('strong',null,label(m)),h('small',null,'(מזהה '+(m.playerId||'—')+')'))),
         h('div',{className:'cashier-wallet',title:'צ׳יפים בארנק'},chip(),h('span',null,money(m.balance)))),
       h('div',{className:'cashier-member-meta'},agent&&h('span',{className:'cashier-agent'},h('b',null,'סוכן'),label(agent)),h('span',null,'כינוי',h('b',null,m.alias||'—')),m.status==='banned'&&h('small',null,'חסום')),
+      showRake&&h('div',{className:'cashier-rake'},h('span',null,'רייק מדווח במחזור'),h('b',{dir:'ltr'},!error&&Number.isFinite(a?.rake)?money(a.rake):'—')),
       isOpen&&h('div',{className:'cashier-expanded'},h('div',{className:'cashier-numbers'},value('יתרה זמינה',available(m)),value('בונוס בארנק',bonus(m)),value('בשולחנות',error?null:a?.onTables),value('תוצאת המחזור',error?null:a?.result,true)),Number(m.promoBalance)>0&&h('small',null,'ארנק בונוס קודם '+money(m.promoBalance)),onMember&&h('button',{type:'button',onClick:()=>onMember(m)},'תיק שחקן'),m.status==='pending'&&onManage&&h('button',{type:'button',onClick:onManage},'טיפול בבקשה')));};
     const tabs=[['trade','העברות'],['members','חברים'],...(canTransfer?[['history','היסטוריה'],['wallet','בקשות קופה'],['requests','בקשות הצטרפות']]:[]),...(onSettlement?[['results','התחשבנות']]:[])];
     return h('section',{className:'club-cashier'+(tab==='members'?' is-members':''),dir:'rtl','aria-label':'קופת המועדון'},
