@@ -64,9 +64,19 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       // Identify the physical deck so a previous round's shuffle count cannot end this hand.
       const deckKey = TableClock.fingerprint(tiles);
       const reshuffles = table.clockClosedStock?.deckKey === deckKey ? Number(table.clockClosedStock.reshuffles) || 0 : 0;
-      const {state, plays} = TableClock.planClosedTurn(table, rawCards, reshuffles);
+      const fullInfo = require("./ramiFullInfo").isClubGame(table) &&
+        await require("./clubTerms").allHumansAccepted(db, tx, players);
+      const difficulty = fullInfo && require("./ramiDifficulty");
+      const selected = fullInfo && await difficulty.pick(db, tx, ref.id, deckKey);
+      const {state, plays} = TableClock.planClosedTurn({...table, players}, rawCards, reshuffles, selected?.level);
+      const recordDecision = () => {
+        if (!selected) return;
+        difficulty.remember(db, tx, ref.id, selected);
+        require("./ramiFullInfo").recordDecision(db, tx, ref.id, {...table, players}, plays, state, selected.level);
+      };
       if (state.winner) {
-        const out = await settleRamiTx(tx, ref, {...table, ...state, players:{...players, [uid]:state.players[uid]}}, uid);
+        const out = await settleRamiTx(tx, ref, {...table, ...state, players:{...players, [uid]:state.players[uid]}}, uid, selected);
+        recordDecision();
         tx.update(ref, {deck:state.deck, discard:state.discard});
         return {kind:"closed-won", uid, out};
       }
@@ -79,6 +89,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
         [`players.${uid}.missed`]:current.isBot ? 0 : (Number(current.missed) || 0) + 1,
       };
+      recordDecision();
       if (state.reshuffles !== reshuffles) update.clockClosedStock = {deckKey, reshuffles:state.reshuffles};
       if (plays.dropped) update[`players.${uid}.threw`] = histPush(current.threw, plays.dropped, 6);
       if (plays.picked) update[`players.${uid}.picked`] = histPush(current.picked, plays.picked, 8);

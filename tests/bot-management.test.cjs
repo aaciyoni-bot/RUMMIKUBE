@@ -10,7 +10,7 @@ const start = source.indexOf('function requireBotManagement(');
 const guard = source.slice(start,source.indexOf('\n}',start)+2);
 const endpoints = ['ramiAddBot','rummyAddBot','ramiOpenBotTable'];
 const ctx = {
-  exports:{}, onCall:f=>f, isGodEmail:email=>email==='approved@example.test',
+  exports:{}, SITE_OWNER_EMAILS_SRV:[], verifiedEmail:auth=>auth?.token?.email_verified === true ? auth.token.email : "", onCall:f=>f, isGodEmail:email=>email==='approved@example.test',
   HttpsError:class extends Error { constructor(code,message){ super(message); this.code=code; } },
 };
 for (const name of endpoints) {

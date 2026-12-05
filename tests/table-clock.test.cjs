@@ -161,7 +161,9 @@ test('worker settles a legal bot win once and refuses a stale turn or invalid in
   let logs=0;
   // Exercise the real settlement body already used by the live callable.
   const start=source.indexOf('    const clubId = t.clubId;',source.indexOf('exports.rummySettle = '));
-  const end=source.indexOf('  });\n  // יומנים',start);
+  const deployed = source.includes('async function settleRummyTx(');
+  const end = source.indexOf(deployed ? '\n  }\n}\n' : '  });\n  // יומנים', start);
+  assert.ok(end > start, 'found complete settlement body');
   const core=source.slice(start,end).replace('tx.update(tRef, {players, bank, phase:', 'tx.update(tRef, {players, bank, board:t.board, phase:');
   const settleRummyTx=vm.runInNewContext('(async (tx,tRef,t,winnerUid)=>{'+core+'})',{
     db,Date,round2:n=>Math.round(n*100)/100,rackPenalty:hand=>hand.reduce((sum,t)=>sum+t.val,0),DEFAULT_RAKE_PCT:6,

@@ -1,0 +1,112 @@
+diff --git a/functions/index.js b/functions/index.js
+index 7aa6b6e..15cff07 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -17,4 +17,10 @@ const {createGuestWallet} = require("./guestWallet");
+ exports.rkGuestWallet = onCall({maxInstances: 5, concurrency: 8}, createGuestWallet({db, auth: getAuth(), HttpsError}));
+ 
++const clubTerms = require("./clubTerms");
++exports.rkClubTerms = onCall({maxInstances:5}, clubTerms.createTermsHandler(db, HttpsError, auth => {
++  const email = verifiedEmail(auth);
++  return email === GOD_EMAILS[0] || SITE_OWNER_EMAILS_SRV.includes(email);
++}));
++
+ const BONUS_COOLDOWN_MS = 22 * 3600 * 1000;          // כמו בלקוח
+ const BONUS_WEIGHTS = [800, 100, 35, 25, 18, 12, 5, 5];
+@@ -877,4 +883,7 @@ exports.ramiSit = onCall(async (request) => {
+     if (!tSnap.exists) throw new HttpsError("not-found", "השולחן לא קיים");
+     const t = tSnap.data();
++    if (t.clubId === "main" && !t.tournamentId && !(await tx.get(clubTerms.receipt(db, uid))).exists)
++      throw new HttpsError("failed-precondition","יש לאשר את תקנון הקלאב בכניסה");
++
+     if (t.type !== "rami") throw new HttpsError("failed-precondition", "שולחן לא נתמך");
+     if (t.phase !== "waiting") throw new HttpsError("failed-precondition", "המשחק כבר התחיל");
+@@ -1619,5 +1628,5 @@ exports.rummyAddBot = onCall(async (request) => {
+ // ── ליבת-סליקה משותפת: מקבלת מסמך-שולחן שכבר נקרא + tRef, מסלקת את היד ומחזירה out.
+ // משמשת גם את ramiSettle (שחקן שיורד) וגם את botTick (בוט שיורד). הכל בתוך טרנזקציה אחת. ──
+-async function settleRamiTx(tx, tRef, t, winnerUid) {
++async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+   {
+     if (!t.players || !t.players[winnerUid]) throw new HttpsError("failed-precondition", "המנצח עזב");
+@@ -1686,6 +1695,16 @@ async function settleRamiTx(tx, tRef, t, winnerUid) {
+       if (d && d.agentUid && d.agentUid !== u) { const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0)); const cut = round2(cutShare * pct / 100); if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); } }
+     }
++    const difficulty = require("./ramiDifficulty");
++    let measured = selectedPolicy;
++    const seats = Object.values(players);
++    if (!measured && t.clubId === "main" && !t.tournamentId && seats.length === 4 && seats.filter(s => s.isBot).length === 3) {
++      const tiles = [...(t.deck || []), ...(t.discard || []), ...seats.flatMap(s => (s.cards || []).filter(Boolean))];
++      measured = await difficulty.previous(db, tx, tRef.id, require("./tableClock").fingerprint(tiles));
++    }
++    difficulty.recordResult(db, tx, measured, !!players[winnerUid].isBot);
+     // כתיבות
+-    tx.update(tRef, {players, bank, phase: "showdown", winner: winnerUid, currentTurn: null, turnPhase: null, settlePending: null,
++    const publicPlayers = t.srvAuth ? Object.fromEntries(Object.entries(players).map(([id, seat]) =>
++      [id, seat.isBot ? seat : {...seat, handCount:(seat.cards || []).filter(Boolean).length, cards:[]}])) : players;
++    tx.update(tRef, {players:publicPlayers, bank, phase: "showdown", winner: winnerUid, currentTurn: null, turnPhase: null, settlePending: null,
+       lastResults: {winnerName: players[winnerUid].username, totalPot, rake, winnerProfit, details, endedAt: Date.now()}});
+     for (const [u, d] of Object.entries(memData)) {
+@@ -1961,9 +1980,9 @@ exports.ramiBotStepSrv = onCall(async (request) => {
+   if (!pre.exists) return {ok: false};
+   const t = pre.data();
+-  if (t.type !== "rami" || !t.srvAuth || t.phase !== "playing") return {ok: false};
++  if (t.type !== "rami" || (!t.srvAuth && !require("./ramiFullInfo").isClubGame(t)) || t.phase !== "playing") return {ok: false};
+   assertParticipant(t, uid, email);
+   const cp = (t.players || {})[t.currentTurn];
+   if (!cp || !cp.isBot) return {ok: false}; // רק כשתור-בוט
+-  await botStepTx(tableId);
++  await botStepTx(tableId, {uid, email, turn:t.currentTurn, stamp:t.turnStartedAt});
+   return {ok: true};
+ });
+@@ -2071,7 +2090,8 @@ function botGoOutTile(hand15) {
+ }
+ // מקדם את תור-הבוט הנוכחי ביד אחת: משיכה + (ירידה או זריקה). בטרנזקציה.
+-async function botStepTx(tableId) {
++async function botStepTx(tableId, expected) {
+   let settleOut = null; let winnerUid = null;
+   await db.runTransaction(async (tx) => {
++    settleOut = null; winnerUid = null;
+     const tRef = db.doc(`tables/${tableId}`);
+     const snap = await tx.get(tRef);
+@@ -2081,4 +2101,41 @@ async function botStepTx(tableId) {
+     const cur = t.currentTurn; const p = (t.players || {})[cur];
+     if (!p || !p.isBot) return;
++    if (expected) {
++      assertParticipant(t, expected.uid, expected.email);
++      if (cur !== expected.turn || t.turnStartedAt !== expected.stamp) return;
++    }
++    if (t.settlePending) return;
++    if (require("./ramiFullInfo").isClubGame(t) && await clubTerms.allHumansAccepted(db, tx, t.players)) {
++      const players = t.srvAuth ? hydratePlayers(t.players, await readHands(tx, tableId, t.players)) : t.players;
++      const clock = require("./tableClock");
++      const inventory = [...(t.deck || []), ...(t.discard || []), ...Object.values(players).flatMap(seat => (seat.cards || []).filter(Boolean))];
++      if (!clock.inventoryIsPlayable(t, players, inventory)) return;
++      const deckKey = clock.fingerprint(inventory);
++      const cycles = t.clockClosedStock?.deckKey === deckKey ? t.clockClosedStock.reshuffles : 0;
++      const difficulty = require("./ramiDifficulty");
++      const selected = await difficulty.pick(db, tx, tableId, deckKey);
++      const {state, plays} = clock.planClosedTurn({...t,players}, p.cards, cycles, selected.level);
++      const change = {deck:state.deck, discard:state.discard, clockClosedStock:{deckKey,reshuffles:state.reshuffles || 0}};
++      if (state.winner) {
++        settleOut = await settleRamiTx(tx, tRef, {...t,...state}, cur, selected);
++        winnerUid = cur;
++      } else {
++        Object.assign(change, {currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
++          turnStartedAt:Math.max(Date.now(),Number(t.turnStartedAt || 0)+1), [`players.${cur}.cards`]:state.players[cur].cards,
++          [`players.${cur}.missed`]:0});
++        const prior = Object.values(players).find(seat => seat.recentThrows?.turn === t.turnStartedAt)?.recentThrows?.tiles;
++        const recent = prior || (t.discard || []).slice(1).slice(-6);
++        change[`players.${cur}.recentThrows`] = {turn:change.turnStartedAt, tiles:plays.dropped ? histPush(recent, {val:plays.dropped.val, color:plays.dropped.color}, 6) : recent};
++        if (t.freshReq) change.freshReq = null;
++        if (plays.dropped) change[`players.${cur}.threw`] = histPush(p.threw, plays.dropped, 6);
++        if (plays.picked) change[`players.${cur}.picked`] = histPush(p.picked, plays.picked, 8);
++        if (plays.passed) change[`players.${cur}.passed`] = histPush(p.passed, plays.passed, 8);
++        if (state.phase === "showdown") Object.assign(change,{phase:"showdown", winner:null,lastResults:{draw:true,potDraw:true,endedAt:Date.now()}});
++      }
++      difficulty.remember(db, tx, tableId, selected);
++      require("./ramiFullInfo").recordDecision(db, tx, tRef.id, {...t, players}, plays, state, selected.level);
++      tx.update(tRef, change);
++      return;
++    }
+     const deck = [...(t.deck || [])]; const discard = [...(t.discard || [])];
+     if (!deck.length && discard.length > 1) { const top = discard.pop(); const rest = discard.splice(0, discard.length); for (let i = rest.length - 1; i > 0; i--) { const j = (i * 2654435761 + 12345) % (i + 1); const tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp; } deck.push(...rest); if (top) discard.push(top); }

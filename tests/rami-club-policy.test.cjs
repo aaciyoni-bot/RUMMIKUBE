@@ -1,0 +1,87 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Brain = require("../functions/ramiBrain");
+const Engine = require("../functions/ramiEngine");
+const Clock = require("../functions/tableClock");
+const Policy = require("../functions/ramiFullInfo");
+const Terms = require("../functions/clubTerms");
+
+function nearFinish(rack, pile) {
+    const deck = Engine.newDeck();
+    function take(face) {
+        const [color, val] = face.split(":").map(Number);
+        const at = deck.findIndex(t => t.color === Brain.COLORS[color] && t.val === val);
+        assert.ok(at >= 0);
+        return deck.splice(at, 1)[0];
+    }
+    const cards = rack.split(" ").map(take);
+    const discard = pile.split(" ").map(take);
+    return {phase:"playing", currentTurn:"a", turnPhase:"discard", drawnThisTurn:true,
+        deck, discard, players:{a:{cards,isBot:true},b:{cards:[],isBot:true}}};
+}
+for (const [rack, pile, outs] of [
+    ["1:10 0:7 2:10 0:3 2:12 0:8 0:5 1:1 0:2 2:11 0:6 1:9 3:9 1:11 1:12","0:11 3:3 2:3 3:5",6],
+    ["0:9 2:5 2:6 3:3 0:6 0:7 0:10 1:7 3:12 1:9 1:4 0:8 2:7 1:5 1:6","3:13 1:9 3:8 3:5",4],
+]) {
+    test("preserves " + outs + " winning next draws in a near-finish regression", () => {
+        const t = nearFinish(rack,pile);
+        const hand = t.players.a.cards;
+        const move = Policy.chooseMove(t);
+        const remaining = hand.filter(x => x.id !== move.drop.id);
+        assert.equal(t.deck.filter(x => Brain.goOutTile(remaining.concat(x))).length, outs);
+        assert.equal(move.outs, outs);
+    });
+}
+test("uses a winning stock draw and the engine keeps all physical stones", () => {
+    const t = nearFinish("0:1 0:2 0:3 1:4 1:5 1:6 1:7 2:8 2:9 2:10 3:2 3:3 3:4 0:13","0:10");
+    const index = t.deck.findIndex(x => x.color === Brain.COLORS[3] && x.val === 5);
+    t.deck.push(t.deck.splice(index,1)[0]);
+    t.turnPhase="draw"; t.drawnThisTurn=false;
+    const {state,plays} = Clock.planClosedTurn(t,t.players.a.cards,0,true);
+    assert.equal(state.winner,"a"); assert.equal(plays.source,"deck");
+    assert.equal(new Set([...state.deck,...state.discard,...state.players.a.cards].map(x=>x.id)).size,106);
+});
+test("policy only applies at ordinary main-club tables with three bots and one human", () => {
+    const t = {type:"rami",clubId:"main",currentTurn:"a",players:{a:{isBot:true},b:{isBot:true},c:{isBot:true},d:{isBot:false}}};
+    assert.ok(Policy.isClubGame(t));
+    for (const change of [{type:"rummikub"},{tournamentId:"x"},{clubId:"other"},{currentTurn:"d"},{players:{...t.players,b:{isBot:false}}}])
+        assert.ok(!Policy.isClubGame({...t,...change}));
+});
+test("receipt belongs to the authenticated account and exact version; policy also requires an enabled switch", async () => {
+    const data = new Map(), db = {doc:path=>({path,get:()=>read({path})}), runTransaction:fn=>fn(tx)};
+    const read = ref => ({exists:data.has(ref.path),data:()=>data.get(ref.path)});
+    const tx = {get:read,create(ref,value){assert.ok(!data.has(ref.path));data.set(ref.path,value)}};
+    const handler = Terms.createTermsHandler(db,Error);
+    const request = (action,extra={}) => ({auth:{uid:"human"},data:{version:Terms.VERSION,action,...extra}});
+    await assert.rejects(handler(request("accept",{accepted:false})));
+    await assert.rejects(handler(request("accept",{accepted:true,version:"old"})));
+    await assert.rejects(handler({data:{action:"accept",accepted:true}}));
+    const req = request("accept",{accepted:true,uid:"someone-else"});
+    await handler(req); await handler(req);
+    assert.equal(data.size,1);
+    const seats = {human:{isBot:false},software:{isBot:true}};
+    data.set("admin/ramiBotPolicy",{enabled:false});
+    assert.equal(await Terms.allHumansAccepted(db,tx,seats),false);
+    data.set("admin/ramiBotPolicy",{enabled:true});
+    assert.equal(await Terms.allHumansAccepted(db,tx,seats),true);
+    assert.equal(await Terms.allHumansAccepted(db,tx,{...seats,another:{}}),false);
+});
+
+test("an owner can raise or lower the target and a deal keeps its initial difficulty", async () => {
+    const policy = require("../functions/ramiDifficulty");
+    const docs = new Map();
+    const db = {doc:path=>({path, get:async()=>({data:()=>docs.get(path)}), set:async v=>docs.set(path,{...docs.get(path),...v})})};
+    const tx = {get:ref=>ref.get(),set:(ref,v)=>docs.set(ref.path,v)};
+    const call = (uid,action,target) => policy.manage(db,{auth:{uid},data:{action,target}},Error,auth=>auth.uid==="owner");
+    assert.equal((await call("owner","getTarget")).target,80);
+    await assert.rejects(call("player","setTarget",100));
+    for (const target of [-1,101,"90",2.5]) await assert.rejects(call("owner","setTarget",target));
+    assert.equal((await call("owner","setTarget",100)).target,100);
+    const hand = await policy.pick(db,tx,"table","first");
+    assert.equal(hand.level,"advanced");
+    policy.remember(db,tx,"table",hand);
+    await call("owner","setTarget",0);
+    assert.equal((await policy.pick(db,tx,"table","first")).level,"advanced");
+    assert.equal((await policy.pick(db,tx,"table","second")).level,"basic");
+});

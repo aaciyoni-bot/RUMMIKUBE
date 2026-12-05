@@ -125,7 +125,7 @@ function fingerprint(tiles) {
   return createHash("sha256").update(tiles.map(t => t.id).sort().join("|")).digest("hex");
 }
 
-function planClosedTurn(table, cards, reshuffles = 0) {
+function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false) {
   const uid = table.currentTurn;
   const player = table.players[uid];
   const state = {
@@ -136,16 +136,22 @@ function planClosedTurn(table, cards, reshuffles = 0) {
   const plays = {};
   if (player.isBot) {
     const hand = state.players[uid].cards;
+    if (fullInfo && state.turnPhase === "draw" && !state.deck.length) Closed.reshuffleIfNeeded(state);
+    const policy = require("./ramiFullInfo");
+    const known = fullInfo === "basic" ? policy.basicMove(state) : fullInfo ? policy.chooseMove(state) : null;
     const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:650};
     if (state.turnPhase === "draw") {
       const top = state.discard.at(-1);
-      const take = top && (!state.deck.length && state.discard.length === 1 || closedBot.decideDraw(ctx).take === "discard");
-      Closed.applyDraw(state, uid, take ? "discard" : "deck");
+      const take = top && (!state.deck.length && state.discard.length === 1 || (known ? known.source === "discard" : closedBot.decideDraw(ctx).take === "discard"));
+      plays.source = take ? "discard" : "deck";
+      plays.offeredStock = state.deck.at(-1) || null;
+      Closed.applyDraw(state, uid, plays.source);
+      plays.drawn = state.players[uid].cards.at(-1);
       if (take) plays.picked = top; else if (top) plays.passed = top;
     }
     if (state.phase === "playing") {
       const turnHand = state.players[uid].cards;
-      const choice = closedBot.decideDiscard(ctx, turnHand);
+      const choice = known || closedBot.decideDiscard(ctx, turnHand);
       plays.dropped = choice?.drop || turnHand[0];
       if (Closed.canGoOut(turnHand, plays.dropped.id)) Closed.applyGoOut(state, uid, plays.dropped.id);
       else Closed.applyDiscard(state, uid, plays.dropped.id);
