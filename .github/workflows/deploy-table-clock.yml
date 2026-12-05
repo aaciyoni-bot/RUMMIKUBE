@@ -15,6 +15,8 @@ on:
       - 'functions/ramiDifficulty.js'
       - 'functions/clubTerms.js'
       - 'functions/clubPolicyWiring.patch'
+      - 'functions/entryRake.js'
+      - 'functions/entryRakeWiring.patch'
 
 permissions:
   contents: read
@@ -36,6 +38,7 @@ jobs:
       - name: Prepare the tile table entry points
         run: |
           git apply functions/clubPolicyWiring.patch
+          git apply functions/entryRakeWiring.patch
           git apply functions/ramiRematchWiring.patch
           git apply functions/tileAutoFillWiring.patch
           git apply functions/ramiClockParityWiring.patch
@@ -59,6 +62,11 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:rkClubTerms,functions:ramiBotStepSrv,functions:ramiSit,functions:ramiGoOutSrv,functions:ramiSettle --project rummikube-5c138 --non-interactive
+      - name: Deploy cash Rami settlement and owner reporting
+        if: ${{ contains(github.event.head_commit.message, '[entry rake]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkOwnerEntryRake,functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch

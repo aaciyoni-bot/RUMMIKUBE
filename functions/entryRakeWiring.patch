@@ -1,0 +1,86 @@
+diff --git a/functions/index.js b/functions/index.js
+index 15cff07..26e8492 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -23,4 +23,10 @@ exports.rkClubTerms = onCall({maxInstances:5}, clubTerms.createTermsHandler(db,
+ }));
+ 
++const entryRake = require("./entryRake");
++exports.rkOwnerEntryRake = onCall({maxInstances:5}, entryRake.reportHandler(db, HttpsError, auth => {
++  const email = verifiedEmail(auth);
++  return email === GOD_EMAILS[0] || SITE_OWNER_EMAILS_SRV.includes(email);
++}));
++
+ const BONUS_COOLDOWN_MS = 22 * 3600 * 1000;          // כמו בלקוח
+ const BONUS_WEIGHTS = [800, 100, 35, 25, 18, 12, 5, 5];
+@@ -1676,10 +1682,10 @@ async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+       details[u] = {username: p.username, pay};
+     }
+-    // רייק נגבה רק מהפסדים של שחקנים אמיתיים (כסף אמיתי). הפסדי-בוטים פיקטיביים —
+-    // לא מייצרים רייק/רווח-מועדון (אחרת שולחני-בוטים אוטונומיים מנפחים את clubProfits
+-    // באלפי ידיים; לכן הופיע "רווח" של 15k שלא היה). כשבוט משחק נגד אדם — רק הרייק של האדם.
++    const paidEntry = clubId === "main" && !t.tournamentId && rakeMode === "pct";
++    const fees = paidEntry ? entryRake.calculate(t, club, players, t.bank || {}) : null;
+     let realPot = 0;
+-    for (const [u, p] of Object.entries(players)) { if (u !== winnerUid && !p.isBot) realPot = round2(realPot + ((details[u] && details[u].pay) || 0)); }
+-    const rake = round2(realPot * rakeFrac);
++    for (const [u, d] of Object.entries(details)) if (!players[u].isBot) realPot += d.pay;
++    const rake = fees ? fees.total : round2(realPot * rakeFrac);
++    const humanRake = fees ? fees.human : rake;
+     const winnerProfit = round2(totalPot - rake);
+     bank[winnerUid] = round2((bank[winnerUid] || 0) + winnerProfit);
+@@ -1693,5 +1699,5 @@ async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+     for (const u of realPlayers) {
+       const d = memData[u];
+-      if (d && d.agentUid && d.agentUid !== u) { const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0)); const cut = round2(cutShare * pct / 100); if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); } }
++      if (d && d.agentUid && d.agentUid !== u) { const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0)); const cut = round2((fees ? fees.perSeat[u] : cutShare) * pct / 100); if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); } }
+     }
+     const difficulty = require("./ramiDifficulty");
+@@ -1721,5 +1727,5 @@ async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+     const hasHumanR = Object.keys(players).some((u) => !players[u].isBot);
+     const hasBotR = Object.keys(players).some((u) => players[u].isBot);
+-    const botVsHumanDeltaR = (hasHumanR && hasBotR) ? botDelta : 0;
++    const botVsHumanDeltaR = (hasHumanR && hasBotR) ? round2(botDelta + (fees?.bots || 0)) : 0;
+     if (ownerRef && ownerData) {
+       const ownerGain = round2((rake - totalCuts) + botDelta);
+@@ -1727,15 +1733,21 @@ async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+         tx.update(ownerRef, {
+           balance: round2((Number(ownerData.balance) || 0) + ownerGain),
+-          clubProfits: round2((Number(ownerData.clubProfits) || 0) + rake),
++          clubProfits: round2((Number(ownerData.clubProfits) || 0) + humanRake),
+           botVsHumanNet: round2((Number(ownerData.botVsHumanNet) || 0) + botVsHumanDeltaR),
+         });
+       }
+     }
+-    for (const [aUid, amt] of Object.entries(agentCuts)) { const ad = agentData[aUid]; if (ad) tx.update(agentRefs[aUid], {balance: round2((Number(ad.balance) || 0) + amt), agentProfits: round2((Number(ad.agentProfits) || 0) + amt)}); }
+-    return {rake, winnerProfit, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId, winHand: (players[winnerUid].cards || []).filter(Boolean)};
++    for (const [aUid, amt] of Object.entries(agentCuts)) { const ad = agentData[aUid]; if (ad) tx.update(agentRefs[aUid], {balance: require("firebase-admin/firestore").FieldValue.increment(amt), agentProfits: round2((Number(ad.agentProfits) || 0) + amt)}); }
++    if (fees) {
++      const results = Object.fromEntries(Object.entries(details).map(([u,d])=>[u,-d.pay]));
++      if (!players[winnerUid].isBot) results[winnerUid] = winnerProfit;
++      entryRake.record(db, tx, tRef.id, clubId, players, fees, results, players[winnerUid].username || "", (players[winnerUid].cards || []).filter(Boolean), agentCuts);
++    }
++    return {entryJournal:paidEntry, rake, winnerProfit, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId, winHand: (players[winnerUid].cards || []).filter(Boolean)};
+   }
+ }
+ // רישום תוצאות-יד ל-gameLog/agentLog (מחוץ לטרנזקציה). משותף לשחקן ולבוט.
+ async function logRamiSettle(out, winnerUid, tableId) {
++  if (out.entryJournal) return;
+   try {
+     const rows = [];
+@@ -2331,4 +2343,8 @@ exports.ramiLeave = onCall(async (request) => {
+     const clubSnap = await tx.get(db.doc(`clubs/${clubId}`));
+     const club = clubSnap.exists ? clubSnap.data() : {};
++    if (clubId === "main" && !t.tournamentId && t.rakeMode !== "flat") {
++      return entryRake.surrender({db, tx, tRef, t, uid, club, memRef, mem, newP, bank,
++        freshCap:RAMI_FRESH_CAP, split:conserveSplit, increment:require("firebase-admin/firestore").FieldValue.increment});
++    }
+     const ownerUid = club.ownerUid || "";
+     const rakeFrac = t.rakeMode === "flat" ? 0 : ((t.rakePct != null ? Number(t.rakePct) : (Number(club.rakePct) || DEFAULT_RAKE_PCT)) / 100);
+@@ -2360,5 +2376,5 @@ exports.ramiLeave = onCall(async (request) => {
+     return {surrender: true, clubId, myStack, username: mem.username || ""};
+   });
+-  try { if (out && out.surrender) await db.collection("gameLog").add({uid, username: out.username, game: "rami", clubId: out.clubId, profit: -round2(out.myStack), rake: 0, tableId, at: Date.now()}); } catch (e) { /* לוג */ }
++  try { if (out && out.surrender && !out.entryJournal) await db.collection("gameLog").add({uid, username: out.username, game: "rami", clubId: out.clubId, profit: -round2(out.myStack), rake: 0, tableId, at: Date.now()}); } catch (e) { /* לוג */ }
+   return {ok: true, ...out};
+ });
