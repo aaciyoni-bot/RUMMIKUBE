@@ -5,7 +5,7 @@ const OpenRules = require("./rummyEngine");
 const Solver = require("./rummySolver");
 const Closed = require("./ramiEngine");
 const Brain = require("./ramiBrain");
-const closedBot = Brain.create({maxRounds: 2, maxSimTurns: 6});
+const closedBot = Brain.create({});
 
 function deadline(table, now) {
   if (table.clubId !== "main" || table.phase !== "playing" || table.tournamentId ||
@@ -136,7 +136,7 @@ function planClosedTurn(table, cards, reshuffles = 0) {
   const plays = {};
   if (player.isBot) {
     const hand = state.players[uid].cards;
-    const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:160};
+    const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:350};
     if (state.turnPhase === "draw") {
       const top = state.discard.at(-1);
       const take = top && (!state.deck.length && state.discard.length === 1 || closedBot.decideDraw(ctx).take === "discard");

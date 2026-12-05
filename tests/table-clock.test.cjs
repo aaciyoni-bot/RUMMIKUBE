@@ -58,6 +58,33 @@ test('stock exhaustion requires a full cycle of passes before a draw', () => {
   assert.equal(q.kind,'draw');
 });
 
+test('overdue computer turns use the regular Rami search configuration', () => {
+  const settings = [];
+  const decisionBudgets = [];
+  const brain = require('../functions/ramiBrain');
+  const context = {module:{exports:{}},require:name => {
+    if (name === './ramiBrain') return {
+      ...brain,
+      create: options => {
+        settings.push(options);
+        return {
+          decideDraw: ctx => { decisionBudgets.push(ctx.budgetMs); return {take:'deck'}; },
+          decideDiscard: (ctx, hand) => { decisionBudgets.push(ctx.budgetMs); return {drop:hand.at(-1)}; }
+        };
+      }
+    };
+    return require(name.startsWith('./') ? '../functions/'+name.slice(2) : name);
+  }};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../functions/tableClock'),'utf8'),context);
+  const layout = RAMI_ENGINE.deal(['bot','human'],()=>0.2);
+  const table = {...layout,type:'rami',clubId:'main',currentTurn:'bot',players:{...layout.players,bot:{...layout.players.bot,isBot:true}}};
+  const outcome = context.module.exports.planClosedTurn(table,table.players.bot.cards);
+  assert.equal(Object.keys(settings[0]).length,0,'the scheduled clock uses the same full search defaults');
+  assert.deepEqual(decisionBudgets,[350,350]);
+  assert.equal(outcome.state.players.bot.cards.length,14);
+  assert.equal(RAMI_ENGINE.tileCensus(outcome.state).total,106);
+});
+
 test('closed expiry still draws and discards under the regular rules', () => {
   const layout = RAMI_ENGINE.deal(['human','bot'],()=>0.2);
   const t = {...layout,type:'rami',clubId:'main',turnStartedAt:now-90000,currentTurn:'human',
