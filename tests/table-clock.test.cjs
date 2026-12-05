@@ -26,7 +26,7 @@ test('clock waits for humans, honors shortened turns and time bank, and leaves t
   t.players.human.missed = 2;
   assert.equal(TableClock.deadline(t,now),t.turnStartedAt+16000);
   t.currentTurn = 'bot';
-  assert.equal(TableClock.deadline(t,now),t.turnStartedAt+12000);
+  assert.equal(TableClock.deadline(t,now),require('../functions/botPace').due(t,'pass'));
   assert.equal(TableClock.deadline({...t,tournamentId:'live-event'},now),null);
   const closed = {...t,type:'rami',currentTurn:'human',players:{...t.players,human:{tbBonus:20,tbBonusAt:t.turnStartedAt}}};
   assert.equal(TableClock.deadline(closed,now),closed.turnStartedAt+65000);

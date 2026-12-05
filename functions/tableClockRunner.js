@@ -8,8 +8,12 @@ const RAMI_ENGINE = require("./ramiEngine");
 const {setTimeout: waitForSweep} = require("node:timers/promises");
 
 function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
-  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush, advanceRematch, autoFill}) {
+  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush, advanceRematch, autoFill, botStepTx}) {
   async function advanceClockTable(ref, expected) {
+    if (botStepTx && expected.type === "rami" && expected.players?.[expected.currentTurn]?.isBot && !expected.settlePending) {
+      await botStepTx(ref.id,{turn:expected.currentTurn,stamp:expected.turnStartedAt,phase:expected.turnPhase});
+      return;
+    }
     const result = await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
       if (!snap.exists) return null;
@@ -36,6 +40,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       if (table.type === "rummikub") {
         const move = TableClock.planOpenTurn(table, rawCards, {validateGroup, groupPoints:groupPointsSrv, firstMeldMin:RUMMY_FIRST_MELD_MIN});
         if (!move) return {kind:"invalid-turn"};
+        if (current.isBot && ["move","won"].includes(move.kind) && now < require("./botPace").due(table,"move")) return null;
         if (move.kind === "won") {
           const finalPlayers = {...players, [uid]:{...current, cards:[]}};
           const out = await settleRummyTx(tx, ref, {...table, board:move.board, players:finalPlayers}, uid);

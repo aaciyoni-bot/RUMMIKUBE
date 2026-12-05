@@ -17,6 +17,8 @@ on:
       - 'functions/clubPolicyWiring.patch'
       - 'functions/entryRake.js'
       - 'functions/entryRakeWiring.patch'
+      - 'functions/botPaceWiring.patch'
+      - 'functions/botPace.js'
 
 permissions:
   contents: read
@@ -42,6 +44,8 @@ jobs:
           git apply functions/ramiRematchWiring.patch
           git apply functions/tileAutoFillWiring.patch
           git apply functions/ramiClockParityWiring.patch
+          git apply functions/botPaceWiring.patch
+          node --test tests/paced-turns.integration.cjs
       - name: Deploy tile voting and automatic seating
         if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
         env:
@@ -67,6 +71,11 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:rkOwnerEntryRake,functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick --project rummikube-5c138 --non-interactive
+      - name: Deploy paced turns and fresh deals
+        if: ${{ contains(github.event.head_commit.message, '[bot pace]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:ramiBotStepSrv,functions:botTick,functions:rkRamiRematch,functions:ramiNewRound,functions:ramiFreshSrv,functions:ramiSit,functions:ramiAddBot,functions:ramiLeave,functions:rummyMoveSrv,functions:rummyDrawSrv --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch

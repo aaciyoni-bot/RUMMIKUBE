@@ -129,9 +129,13 @@ function isClubGame(t) {
         t.players?.[t.currentTurn]?.isBot;
 }
 // One private record per committed turn, including reshuffles and the actual offered tiles.
-function recordDecision(db, tx, tableId, table, plays, state, level) {
+function recordDecision(db, tx, tableId, table, plays, state, level, continuation = false) {
     const uid = table.currentTurn;
     const ref = db.doc(`admin/ramiReview/tables/${tableId}/turns/${table.turnStartedAt}_${uid}`);
+    if (continuation) {
+        tx.set(ref, {finishedAt:Date.now(),dropped:plays.dropped || null,winner:state.winner || null}, {merge:true});
+        return;
+    }
     tx.set(ref, {
         policy:level || "advanced", at:Date.now(), turnStartedAt:table.turnStartedAt, uid,
         phase:table.turnPhase, deck:table.deck || [], pile:table.discard || [],

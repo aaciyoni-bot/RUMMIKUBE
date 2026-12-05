@@ -17,7 +17,7 @@ function deadline(table, now) {
   const start = Number(table.turnStartedAt);
   if (!Number.isFinite(start) || start <= 0 || start > now) return null;
   if (table.freshReq && now - Number(table.freshReq.at || 0) < 40000) return null;
-  if (player.isBot) return start + 12000;
+  if (player.isBot) return require("./botPace").due(table);
   if (table.type === "rummikub") {
     const seconds = Number(player.missed) >= 2 ? 10 : Number(table.turnSeconds) || 60;
     return start + (seconds + 6) * 1000;
@@ -125,7 +125,7 @@ function fingerprint(tiles) {
   return createHash("sha256").update(tiles.map(t => t.id).sort().join("|")).digest("hex");
 }
 
-function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false) {
+function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false, step = {}) {
   const uid = table.currentTurn;
   const player = table.players[uid];
   const state = {
@@ -138,7 +138,8 @@ function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false) {
     const hand = state.players[uid].cards;
     if (fullInfo && state.turnPhase === "draw" && !state.deck.length) Closed.reshuffleIfNeeded(state);
     const policy = require("./ramiFullInfo");
-    const known = fullInfo === "basic" ? policy.basicMove(state) : fullInfo ? policy.chooseMove(state) : null;
+    const saved = step.plannedId && hand.find(tile => tile.id === step.plannedId);
+    const known = saved ? {drop:saved} : fullInfo === "basic" ? policy.basicMove(state) : fullInfo ? policy.chooseMove(state) : null;
     const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:650};
     if (state.turnPhase === "draw") {
       const top = state.discard.at(-1);
@@ -152,6 +153,10 @@ function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false) {
     if (state.phase === "playing") {
       const turnHand = state.players[uid].cards;
       const choice = known || closedBot.decideDiscard(ctx, turnHand);
+      if (step.oneAction && plays.drawn) {
+        plays.plannedId = (choice?.drop || turnHand[0]).id;
+        return {state, plays};
+      }
       plays.dropped = choice?.drop || turnHand[0];
       if (Closed.canGoOut(turnHand, plays.dropped.id)) Closed.applyGoOut(state, uid, plays.dropped.id);
       else Closed.applyDiscard(state, uid, plays.dropped.id);

@@ -1,0 +1,101 @@
+diff --git a/functions/index.js b/functions/index.js
+index 39e104e..ac65c87 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -165,5 +165,5 @@ function generateDeck() {
+   d.push({id: rid("j1_"), val: "☻", color: "#ef4444"});
+   d.push({id: rid("j2_"), val: "☻", color: "#0c1322"});
+-  return d.sort(() => Math.random() - 0.5);
++  return require("./ramiEngine").shuffle(d);
+ }
+ function validateGroup(group) {
+@@ -678,4 +678,6 @@ exports.rummyMoveSrv = onCall(async (request) => {
+     const actor = rummyActor(t, uid, email);
+     const p = t.players[actor];
++    if (p.isBot && (request.data.expectedTurn != null && request.data.expectedTurn !== t.turnStartedAt ||
++        Date.now() < require("./botPace").due(t, "move"))) throw new HttpsError("failed-precondition", "התור טרם הגיע או התחלף");
+     const oldRack = await rummyReadRack(tx, tableId, t, actor);
+     // כל קבוצה על הלוח החדש חוקית
+@@ -716,4 +718,6 @@ exports.rummyDrawSrv = onCall(async (request) => {
+     const actor = rummyActor(t, uid, email);
+     const p = t.players[actor];
++    if (p.isBot && (request.data.expectedTurn != null && request.data.expectedTurn !== t.turnStartedAt ||
++        Date.now() < require("./botPace").due(t, "pass"))) throw new HttpsError("failed-precondition", "התור טרם הגיע או התחלף");
+     const oldRack = await rummyReadRack(tx, tableId, t, actor);
+     const deck = [...(t.deck || [])];
+@@ -853,7 +857,7 @@ function ramiDeal(players, bank, timeBank, timeBankUses) {
+   const uids = Object.keys(players).sort();
+   const np = {};
+-  uids.forEach((uid) => { np[uid] = {...players[uid], cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0}; });
++  uids.forEach((uid) => { np[uid] = {...players[uid], threw: [], picked: [], passed: [], recentThrows: null, cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0}; });
+   const discard = [d.pop()];
+-  return {players: np, deck: d, discard, phase: "playing", currentTurn: uids[0], turnPhase: "draw", drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: 1, freshReq: null};
++  return {players: np, deck: d, discard, clockClosedStock:null, botDrewAt:null, settlePending:null, phase: "playing", currentTurn: uids[0], turnPhase: "draw", drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: 1, freshReq: null};
+ }
+ 
+@@ -1994,9 +1998,11 @@ exports.ramiBotStepSrv = onCall(async (request) => {
+   if (!pre.exists) return {ok: false};
+   const t = pre.data();
+-  if (t.type !== "rami" || (!t.srvAuth && !require("./ramiFullInfo").isClubGame(t)) || t.phase !== "playing") return {ok: false};
++  if (t.type !== "rami" || (!t.srvAuth && (t.clubId !== "main" || t.tournamentId)) || t.phase !== "playing") return {ok: false};
+   assertParticipant(t, uid, email);
++  if ((request.data.expectedTurn != null && request.data.expectedTurn !== t.turnStartedAt) ||
++      (request.data.expectedPhase && request.data.expectedPhase !== (t.turnPhase || "draw"))) return {ok:false};
+   const cp = (t.players || {})[t.currentTurn];
+   if (!cp || !cp.isBot) return {ok: false}; // רק כשתור-בוט
+-  await botStepTx(tableId, {uid, email, turn:t.currentTurn, stamp:t.turnStartedAt});
++  await botStepTx(tableId, {uid, email, turn:t.currentTurn, stamp:t.turnStartedAt, phase:t.turnPhase});
+   return {ok: true};
+ });
+@@ -2116,9 +2122,10 @@ async function botStepTx(tableId, expected) {
+     if (!p || !p.isBot) return;
+     if (expected) {
+-      assertParticipant(t, expected.uid, expected.email);
+-      if (cur !== expected.turn || t.turnStartedAt !== expected.stamp) return;
++      if (expected.uid) assertParticipant(t, expected.uid, expected.email);
++      if (cur !== expected.turn || t.turnStartedAt !== expected.stamp || t.turnPhase !== expected.phase) return;
+     }
+-    if (t.settlePending) return;
+-    if (require("./ramiFullInfo").isClubGame(t) && await clubTerms.allHumansAccepted(db, tx, t.players)) {
++    if (t.settlePending || (t.freshReq && Date.now() - Number(t.freshReq.at || 0) < 40000)) return;
++    if (Date.now() < require("./botPace").due(t)) return;
++    if (t.clubId === "main" && !t.tournamentId) {
+       const players = t.srvAuth ? hydratePlayers(t.players, await readHands(tx, tableId, t.players)) : t.players;
+       const clock = require("./tableClock");
+@@ -2128,12 +2135,23 @@ async function botStepTx(tableId, expected) {
+       const cycles = t.clockClosedStock?.deckKey === deckKey ? t.clockClosedStock.reshuffles : 0;
+       const difficulty = require("./ramiDifficulty");
+-      const selected = await difficulty.pick(db, tx, tableId, deckKey);
+-      const {state, plays} = clock.planClosedTurn({...t,players}, p.cards, cycles, selected.level);
++      const fullInfo = require("./ramiFullInfo").isClubGame(t) && await clubTerms.allHumansAccepted(db, tx, t.players);
++      const selected = fullInfo ? await difficulty.pick(db, tx, tableId, deckKey) : null;
++      const planRef = db.doc(`tables/${tableId}/server/botMove`);
++      const pending = t.turnPhase === "discard" ? (await tx.get(planRef)).data() : null;
++      const plannedId = pending?.uid === cur && pending.stamp === t.turnStartedAt && pending.deckKey === deckKey ? pending.dropId : null;
++      const {state, plays} = clock.planClosedTurn({...t,players}, p.cards, cycles, selected?.level, {oneAction:true,plannedId});
+       const change = {deck:state.deck, discard:state.discard, clockClosedStock:{deckKey,reshuffles:state.reshuffles || 0}};
+-      if (state.winner) {
++      if (plays.drawn && state.turnPhase === "discard" && state.phase === "playing") {
++        const drawnAt = Date.now();
++        Object.assign(change, {turnPhase:"discard", drawnThisTurn:true, botDrewAt:drawnAt,
++          [`players.${cur}.cards`]:state.players[cur].cards});
++        if (plays.picked) change[`players.${cur}.picked`] = histPush(p.picked, plays.picked, 8);
++        if (plays.passed) change[`players.${cur}.passed`] = histPush(p.passed, plays.passed, 8);
++        tx.set(planRef,{uid:cur,stamp:t.turnStartedAt,deckKey,dropId:plays.plannedId});
++      } else if (state.winner) {
+         settleOut = await settleRamiTx(tx, tRef, {...t,...state}, cur, selected);
+         winnerUid = cur;
+       } else {
+-        Object.assign(change, {currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
++        Object.assign(change, {botDrewAt:null, currentTurn:state.currentTurn, turnPhase:state.turnPhase, drawnThisTurn:state.drawnThisTurn,
+           turnStartedAt:Math.max(Date.now(),Number(t.turnStartedAt || 0)+1), [`players.${cur}.cards`]:state.players[cur].cards,
+           [`players.${cur}.missed`]:0});
+@@ -2147,6 +2165,6 @@ async function botStepTx(tableId, expected) {
+         if (state.phase === "showdown") Object.assign(change,{phase:"showdown", winner:null,lastResults:{draw:true,potDraw:true,endedAt:Date.now()}});
+       }
+-      difficulty.remember(db, tx, tableId, selected);
+-      require("./ramiFullInfo").recordDecision(db, tx, tRef.id, {...t, players}, plays, state, selected.level);
++      if (selected) difficulty.remember(db, tx, tableId, selected);
++      if (selected) require("./ramiFullInfo").recordDecision(db, tx, tRef.id, {...t, players}, plays, state, selected.level, !!plannedId);
+       tx.update(tRef, change);
+       return;
