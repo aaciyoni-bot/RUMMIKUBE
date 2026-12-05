@@ -9,6 +9,7 @@ on:
       - 'functions/tableClockWiring.patch'
       - 'functions/ramiRematchWiring.patch'
       - 'functions/tileAutoFillWiring.patch'
+      - 'functions/ramiClockParityWiring.patch'
 
 permissions:
   contents: read
@@ -31,11 +32,17 @@ jobs:
         run: |
           git apply functions/ramiRematchWiring.patch
           git apply functions/tileAutoFillWiring.patch
+          git apply functions/ramiClockParityWiring.patch
       - name: Deploy tile voting and automatic seating
         if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:rkSetTileAutoFill,functions:botTick,functions:ramiAddBot,functions:rummyAddBot --project rummikube-5c138 --non-interactive
+      - name: Deploy closed table timeout routing
+        if: ${{ contains(github.event.head_commit.message, '[clock parity]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:ramiForceMoveSrv --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
         run: |
           git apply functions/tableClockWiring.patch
