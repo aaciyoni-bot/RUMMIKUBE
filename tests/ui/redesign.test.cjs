@@ -157,14 +157,14 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     w.fb.auth.currentUser={uid:'treasury'};
     w.screens.setAccess({uid:'treasury',owner:true});
     const priorRakeCallable=w.fb.httpsCallable;
-    w.fb.httpsCallable=(functions,name)=>name==='rkOwnerRakeSummary'?async()=>({data:{recordedRake:72.5,mixedComputerResult:-15}}):priorRakeCallable(functions,name);
+    w.fb.httpsCallable=(functions,name)=>name==='rkOwnerEntryRake'?async()=>({data:{byUid:{p1:32.5},incomplete:[]}}):name==='rkOwnerRakeSummary'?async()=>({data:{recordedRake:72.5,mixedComputerResult:-15}}):priorRakeCallable(functions,name);
     await render(manage({...manager,uid:'treasury',role:'club_owner'}));
     assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/72\.50/);
     assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/-15\.00/);
     await click(btn('קופה'));
     const rakeRow=()=>w.document.querySelector('[data-player-id="p1"] .cashier-rake');
     assert.ok(rakeRow());
-    assert.match(rakeRow().textContent,/רייק מדווח במחזור60\.00/);
+    assert.match(rakeRow().textContent,/רייק מדווח במחזור32\.50/);
     assert.match(w.document.querySelector('[data-player-id="p1"] .cashier-wallet').textContent,/25\.00/);
     // Managers and players must not see this new field, even if a report supplies it.
     await render(null);
