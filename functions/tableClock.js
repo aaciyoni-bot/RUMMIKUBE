@@ -136,7 +136,7 @@ function planClosedTurn(table, cards, reshuffles = 0) {
   const plays = {};
   if (player.isBot) {
     const hand = state.players[uid].cards;
-    const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:350};
+    const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:650};
     if (state.turnPhase === "draw") {
       const top = state.discard.at(-1);
       const take = top && (!state.deck.length && state.discard.length === 1 || closedBot.decideDraw(ctx).take === "discard");

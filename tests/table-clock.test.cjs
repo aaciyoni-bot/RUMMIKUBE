@@ -80,7 +80,7 @@ test('overdue computer turns use the regular Rami search configuration', () => {
   const table = {...layout,type:'rami',clubId:'main',currentTurn:'bot',players:{...layout.players,bot:{...layout.players.bot,isBot:true}}};
   const outcome = context.module.exports.planClosedTurn(table,table.players.bot.cards);
   assert.equal(Object.keys(settings[0]).length,0,'the scheduled clock uses the same full search defaults');
-  assert.deepEqual(decisionBudgets,[350,350]);
+  assert.deepEqual(decisionBudgets,[650,650]);
   assert.equal(outcome.state.players.bot.cards.length,14);
   assert.equal(RAMI_ENGINE.tileCensus(outcome.state).total,106);
 });
