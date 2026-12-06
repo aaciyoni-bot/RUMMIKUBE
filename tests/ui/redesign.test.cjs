@@ -52,6 +52,16 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.match(w.document.querySelector('#salon-playing-rami').textContent,/שולחן פעיל אחד/);
     await click(btn('רמי'));assert.equal(w.document.querySelector('.rk-list-title h1').textContent,'שולחנות רמי');
     assert.equal(w.document.querySelectorAll('button.rk-table-link').length,2);
+    assert.equal(btn('סגירת שולחן'),undefined);
+    const initialCall=w.fb.httpsCallable,initialConfirm=w.confirm,closeCalls=[];
+    w.fb.httpsCallable=(_,name)=>async args=>{closeCalls.push([name,args.tableId,args.type]);return {data:{closed:true}};};
+    w.confirm=()=>true;
+    w.screens.setAccess({uid:'me',owner:true});
+    await render(h(Lobby,{user:{...me}}));
+    await click(w.document.querySelector('.rk-active-tables .rk-close-table'));
+    assert.deepEqual(closeCalls,[['rkOwnerCloseTileTable','x','rami']]);
+    w.screens.setAccess({uid:'me'});w.fb.httpsCallable=initialCall;w.confirm=initialConfirm;
+    await render(h(Lobby,{user:me}));
     const watchRow=w.document.querySelector('.rk-active-tables button.rk-table-link');
     assert.ok(watchRow);
     assert.match(w.document.querySelector('.rk-active-tables').textContent,/50.00/);
