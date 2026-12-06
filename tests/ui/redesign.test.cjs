@@ -212,13 +212,15 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const now = Date.now();
     const logs = [
         {game:'rami-share',profit:12.25,at:now},
+        {game:'rami-share',baseGame:'rummikub',profit:0.75,at:now},
         ...[300,300,300,-100,-100,-100,-100,-100,-100,-100].map(profit=>({game:'rami',profit,at:now})),
         {game:'cashier',profit:500,at:now},
     ];
     w.fb.getDocs = async () => ({docs:logs.map(l=>({data:()=>l}))});
     await render(h(w.screens.PlayerFileModal,{mem:{uid:'p1',username:'Rina',balance:700,stats:{gamesPlayed:10,gamesWon:3,totalProfit:200}},agentName:()=>'',canEdit:false,onClose:noop,showToast:noop}));
     const current = w.document.querySelector('.rk-player-period');
-    assert.equal(current.querySelector('.rk-period-game-profit').textContent,'+212.25');
+    assert.equal(current.querySelector('.rk-period-game-profit').textContent,'+213.00');
+    assert.match(current.textContent,/רמי הורדות: 0 · \+0\.75/);
     assert.match(current.textContent,/10 משחקים · 3 ברווח/);
     assert.match(current.querySelector('.rk-wallet-summary').textContent,/טעינת צ׳יפים 500.00משיכות 0.00/);
     assert.match(body(),/יתרה נוכחית: 700.00/);
