@@ -42,9 +42,10 @@ test("uses a winning stock draw and the engine keeps all physical stones", () =>
     assert.equal(state.winner,"a"); assert.equal(plays.source,"deck");
     assert.equal(new Set([...state.deck,...state.discard,...state.players.a.cards].map(x=>x.id)).size,106);
 });
-test("policy only applies at ordinary main-club tables with three bots and one human", () => {
+test("policy only applies at ordinary main-club tables with one to three bots and one human", () => {
     const t = {type:"rami",clubId:"main",currentTurn:"a",players:{a:{isBot:true},b:{isBot:true},c:{isBot:true},d:{isBot:false}}};
-    assert.ok(Policy.isClubGame(t));
+    for (const players of [t.players,{a:t.players.a,b:t.players.b,d:t.players.d},{a:t.players.a,d:t.players.d}])
+        assert.ok(Policy.isClubGame({...t,players}));
     for (const change of [{type:"rummikub"},{tournamentId:"x"},{clubId:"other"},{currentTurn:"d"},{players:{...t.players,b:{isBot:false}}}])
         assert.ok(!Policy.isClubGame({...t,...change}));
 });
@@ -84,4 +85,13 @@ test("an owner can raise or lower the target and a deal keeps its initial diffic
     await call("owner","setTarget",0);
     assert.equal((await policy.pick(db,tx,"table","first")).level,"advanced");
     assert.equal((await policy.pick(db,tx,"table","second")).level,"basic");
+});
+test("the owner's breakdown preserves previous three-bot results and keeps smaller tables independent", async () => {
+    const policy = require("../functions/ramiDifficulty");
+    const data = {targetPct:99, advancedGames:6, advancedWins:4,
+        byBotCount:{1:{advancedGames:3,advancedWins:2,unplayedGames:1},2:{basicGames:2,basicWins:1}}};
+    const db = {doc:() => ({get:async () => ({data:()=>data})})};
+    const result = await policy.manage(db,{auth:{},data:{action:"getTarget"}},Error,()=>true);
+    assert.deepEqual(result.groups,[{count:1,played:4,wins:2},{count:2,played:2,wins:1},{count:3,played:6,wins:4}]);
+    assert.equal(policy.chooseLevel({targetPct:99},0.999999),"advanced");
 });

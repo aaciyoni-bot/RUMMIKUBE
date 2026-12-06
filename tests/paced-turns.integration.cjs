@@ -24,7 +24,7 @@ function fixture(){
       }
     }
   })};
-  const ctx={db,require:fromFunctions,Date:{now:()=>now},RUMMY_COLORS:engine.COLORS,
+  const ctx={db,clubTerms:fromFunctions("./clubTerms"),require:fromFunctions,Date:{now:()=>now},RUMMY_COLORS:engine.COLORS,
     histPush:(items,item,max)=>[...(items||[]),item].slice(-max),
     settleRamiTx:async(tx,ref,table,winner)=>{tx.update(ref,{phase:'showdown',winner});return {entryJournal:true};},
     logRamiSettle:async()=>{}};
@@ -67,19 +67,19 @@ test('two callers cannot draw twice or discard early, and a stale action cannot 
   tick(pace.due(next));await ctx.step('t',{turn:'a',stamp:next.turnStartedAt,phase:'draw'});
   assert.notEqual(store.get('tables/t/server/botMove').deckKey,planned.deckKey);
 });
-test('test speed finishes each bot turn at two seconds including any draw',()=>{
-  for (const uid of ['a','b','c']) {
-    for (const turnSeconds of [10,40]) {
-      const start=1800000000000;
-      const t={type:'rami',clubId:'main',turnStartedAt:start,currentTurn:uid,turnSeconds,deck:[{}],discard:[{}]};
-      for (const pile of [[],[{}]]) assert.equal(pace.due({...t,discard:pile}),start+800);
-      for (const botDrewAt of [start+800,start+1600,start+2500])
-        assert.equal(pace.due({...t,turnPhase:'discard',botDrewAt}),start+2000);
-      const open={...t,type:'rummikub'};
-      for(const kind of ['move','pass']) assert.equal(pace.due(open,kind),start+2000);
-      assert.equal(pace.due({...t,tournamentId:'t'}),start+2000);
-    }
+test('every bot turn gets a stable four to nine second deadline, including the draw',()=>{
+  const durations = new Set();
+  for (let i = 0; i < 100; i++) {
+    const start = 1800000000000+i;
+    const table = {type:'rami',turnStartedAt:start,currentTurn:'a'};
+    const finish = pace.due(table,'discard');
+    assert.ok(finish-start >= 4000 && finish-start <= 9000);
+    assert.ok(pace.due(table,'draw') < finish);
+    assert.equal(pace.due({...table,botDrewAt:start+3000},'discard'),finish);
+    for(const kind of ['move','pass']) assert.equal(pace.due(table,kind),finish);
+    durations.add(finish-start);
   }
+  assert.ok(durations.size>80);
 });
 test('continue vote starts a clean hand on the same table and preserves its balances',async()=>{
   const {ctx,start} = fixture(), table=start(), ended=1800000000100;

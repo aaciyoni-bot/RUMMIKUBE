@@ -75,7 +75,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       const fullInfo = require("./ramiFullInfo").isClubGame(table) &&
         await require("./clubTerms").allHumansAccepted(db, tx, players);
       const difficulty = fullInfo && require("./ramiDifficulty");
-      const selected = fullInfo && await difficulty.pick(db, tx, ref.id, deckKey);
+      const selected = fullInfo && await difficulty.pick(db, tx, ref.id, deckKey, require("./ramiFullInfo").botCount(table));
       const {state, plays} = TableClock.planClosedTurn({...table, players}, rawCards, reshuffles, selected?.level);
       const recordDecision = () => {
         if (!selected) return;
