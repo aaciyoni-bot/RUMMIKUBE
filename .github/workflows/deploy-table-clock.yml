@@ -17,6 +17,7 @@ on:
       - 'functions/clubPolicyWiring.patch'
       - 'functions/entryRake.js'
       - 'functions/moneyWiring.patch'
+      - 'functions/openJournalWiring.patch'
       - 'tests/money-flow.integration.cjs'
       - 'functions/ramiFresh.js'
       - 'functions/ramiFreshWiring.patch'
@@ -53,6 +54,7 @@ jobs:
           git apply functions/ramiCompositionWiring.patch
           git apply functions/ramiFreshWiring.patch
           git apply functions/moneyWiring.patch
+          git apply functions/openJournalWiring.patch
           git apply tests/bot-turn-range.patch
           node --test tests/paced-turns.integration.cjs
           git apply functions/tableClockWiring.patch
@@ -100,6 +102,11 @@ jobs:
         run: |
           npx --yes firebase-tools deploy --only functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick --project rummikube-5c138 --non-interactive
           npx --yes firebase-tools deploy --only functions:rummySettle,functions:rummyKick,functions:rummyLeave,functions:tourTick,functions:walletAdjust,functions:claimWeeklyScratch --project rummikube-5c138 --non-interactive
+      - name: Deploy open table settlement records
+        if: ${{ contains(github.event.head_commit.message, '[open journal]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rummySettle,functions:rummyLeave,functions:rummyKick --project rummikube-5c138 --non-interactive
       - name: Deploy whole-turn deadlines
         if: ${{ contains(github.event.head_commit.message, '[turn deadline]') }}
         env:

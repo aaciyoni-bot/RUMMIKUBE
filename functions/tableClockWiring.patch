@@ -1,46 +1,43 @@
-diff --git a/functions/index.js b/functions/index.js
-index 7aa6b6e..0a579ea 100644
 --- a/functions/index.js
 +++ b/functions/index.js
-@@ -330,2 +330,10 @@ exports.rummySettle = onCall(async (request) => {
+@@ -338,4 +338,11 @@
+       for (const [, n] of cnt) { if (n > 2) throw new HttpsError("failed-precondition", "אבני-המשחק אינן תקינות (עודף עותקים) — הסיום נחסם"); }
      }
 +    return settleRummyTx(tx, tRef, t, winnerUid);
 +  });
-+  await logRummySettle(out, winnerUid, tableId);
 +  return {ok: true};
 +});
 +
 +async function settleRummyTx(tx, tRef, t, winnerUid) {
 +  {
      const clubId = t.clubId;
-@@ -400,3 +408,3 @@ exports.rummySettle = onCall(async (request) => {
+     const stakes = Number(t.stakes) || 0.1;
+@@ -408,5 +415,5 @@
+ 
      // --- כתיבות ---
 -    tx.update(tRef, {players, bank, phase: "showdown", winner: winnerUid, currentTurn: null,
 +    tx.update(tRef, {players, bank, board: t.board || [], openFinish: null, phase: "showdown", winner: winnerUid, currentTurn: null,
        lastResults: {winnerName: players[winnerUid].username, totalPot, rake, winnerProfit, details, endedAt: Date.now()}});
-@@ -430,4 +438,6 @@ exports.rummySettle = onCall(async (request) => {
+     if (bankSnap.exists && botDelta !== 0) tx.update(bankRef, {balance: round2((Number(bankSnap.data().balance) || 0) + botDelta)});
+@@ -441,7 +448,6 @@
+     entryRake.recordOpen(db,tx,tRef.id,clubId,players,changes,winnerUid,rake,agentCuts);
      return {rake, winnerProfit, totalCuts, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId};
 -  });
--  // יומנים (מחוץ לטרנזקציה)
-+  }
-+}
-+
-+async function logRummySettle(out, winnerUid, tableId) {
-   try {
-@@ -443,4 +453,3 @@ exports.rummySettle = onCall(async (request) => {
-   } catch (e) { /* לוג בלבד */ }
 -  return {ok: true};
 -});
++  }
 +}
  
-@@ -2587 +2596,10 @@ exports.claimWeeklyScratch = onCall(async (request) => {
+ // חלוקה שווה עם שמירת אגורות: השארית לאחרון. מחזיר {perUid, botDelta}
+@@ -2675,2 +2681,11 @@
+   });
  });
 +
 +
 +// Expose only the dependencies needed by the private clock deployment entry point.
 +Object.defineProperty(module.exports, "tableClockDependencies", {value:{
 +  db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv, RUMMY_FIRST_MELD_MIN,
-+  settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush,
++  settleRummyTx, settleRamiTx, logRamiSettle, histPush,
 +  advanceRematch: ramiRematch.advance,
 +  autoFill, botStepTx,
 +}});

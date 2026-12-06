@@ -141,3 +141,24 @@ async function surrender({db, tx, tRef, t, uid, club, memRef, mem, newP, bank, f
   return {surrender:true,entryJournal:true,clubId,myStack:lost/100};
 }
 module.exports.surrender = surrender;
+
+function recordOpen(db, tx, tableId, clubId, players, changes, winnerUid, rake, agentCuts, shares = []) {
+  const sum = Object.values(changes).reduce((n,v)=>n + Math.round(v * 100),0);
+  if (!Number.isSafeInteger(sum) || sum + Math.round(rake * 100) !== 0) throw Error('Unbalanced open table settlement');
+  const at = Date.now();
+  for (const [uid,profit] of Object.entries(changes)) {
+    const partial = shares.includes(uid);
+    if (players[uid].isBot && (uid === winnerUid || partial)) continue;
+    if (partial) {
+      if (!profit) continue;
+      tx.update(db.doc('memberships/'+uid+'_'+clubId), {
+        'stats.totalProfit':require('firebase-admin/firestore').FieldValue.increment(profit)
+      });
+    }
+    tx.set(db.collection('gameLog').doc(), {uid, username:players[uid].username || '', tableId, clubId, at,
+      game:partial ? 'rami-share' : 'rummikub', baseGame:'rummikub', profit, rake:uid === winnerUid ? rake : 0});
+  }
+  if (rake > 0) tx.set(db.collection('agentLog').doc(), {at, clubId, agentUid:'club', kind:'club', amount:rake});
+  for (const [agentUid,amount] of Object.entries(agentCuts)) tx.set(db.collection('agentLog').doc(), {at,clubId,agentUid,amount});
+}
+module.exports.recordOpen = recordOpen;

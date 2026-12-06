@@ -1,0 +1,97 @@
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -297,5 +297,5 @@
+     }
+   }
+-  const out = await db.runTransaction(async (tx) => {
++  await db.runTransaction(async (tx) => {
+     const tRef = db.doc(`tables/${tableId}`);
+     const tSnap = await tx.get(tRef);
+@@ -437,18 +437,9 @@
+       if (ad) tx.update(agentRefs[aUid], {balance: require("firebase-admin/firestore").FieldValue.increment(amt), agentProfits: round2((Number(ad.agentProfits) || 0) + amt)});
+     }
++    const changes = Object.fromEntries(Object.entries(details).map(([u,loss]) => [u,-loss.pay]));
++    changes[winnerUid] = winnerProfit;
++    entryRake.recordOpen(db,tx,tRef.id,clubId,players,changes,winnerUid,rake,agentCuts);
+     return {rake, winnerProfit, totalCuts, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId};
+   });
+-  // יומנים (מחוץ לטרנזקציה)
+-  try {
+-    const rows = [];
+-    if (!out.winnerIsBot) rows.push({uid: winnerUid, username: out.winnerName, game: "rummikub", profit: out.winnerProfit, rake: out.rake});
+-    for (const [duid, d] of Object.entries(out.details)) rows.push({uid: duid, username: d.username, game: "rummikub", profit: -d.pay});
+-    for (const r of rows) {
+-      if (!r.uid) continue;
+-      await db.collection("gameLog").add({uid: r.uid, username: r.username || "", game: r.game, clubId: out.clubId, profit: round2(r.profit || 0), rake: round2(r.rake || 0), tableId, at: Date.now()});
+-    }
+-    if (out.rake > 0) await db.collection("agentLog").add({clubId: out.clubId, agentUid: "club", kind: "club", amount: round2(out.rake), at: Date.now()});
+-    for (const [aUid, amt] of Object.entries(out.agentCuts)) await db.collection("agentLog").add({agentUid: aUid, clubId: out.clubId, amount: round2(amt), at: Date.now()});
+-  } catch (e) { /* לוג בלבד */ }
+   return {ok: true};
+ });
+@@ -492,5 +483,11 @@
+     delete bank[kickUid];
+     const rest = Object.keys(newP);
+-    if (!rest.length) { tx.update(tRef, {players: newP, bank, phase: "showdown", currentTurn: null}); return null; }
++    if (!rest.length) {
++      const member = db.doc("memberships/"+kickUid+"_"+clubId);
++      const snapshot = await tx.get(member); if (!snapshot.exists) throw Error("Missing refund account");
++      tx.update(member,{balance:round2((Number(snapshot.data().balance) || 0) + stack)});
++      tx.update(tRef,{players:newP,bank,phase:"showdown",currentTurn:null});
++      return null;
++    }
+     const lastMan = rest.length === 1;
+     const isBotMap = {}; rest.forEach((u) => isBotMap[u] = !!newP[u].isBot);
+@@ -526,4 +523,10 @@
+       if (t.currentTurn === kickUid) { const s = [...rest].sort(); upd.currentTurn = s[0]; upd.turnStartedAt = Date.now(); upd.turnSnapBoard = t.board || []; upd.turnSnapRack = [...((newP[s[0]] || {}).cards || [])]; }
+     }
++    const changes = Object.fromEntries(rest.map(u=>[u,round2(bank[u] - (t.bank[u] || 0))]));
++    changes[kickUid] = -stack;
++    if (rest.length) {
++      entryRake.recordOpen(db,tx,tableId,clubId,t.players,changes,lastMan ? rest[0] : null,rake,{},
++        lastMan ? [] : rest);
++    }
+     upd.bank = bank;
+     if (kickedMem) { const ks = kickedMem.stats || {}; tx.update(kickedMemRef, {"stats.gamesPlayed": (ks.gamesPlayed || 0) + 1, "stats.totalProfit": round2((ks.totalProfit || 0) - stack)}); }
+@@ -532,12 +535,4 @@
+     return {clubId, kicked: kicked.username, stack, lastMan, winUid: lastMan ? rest[0] : null, winName: lastMan ? newP[rest[0]].username : null, winnerProfit, rake, winnerIsBot: lastMan ? !!newP[rest[0]].isBot : false, kickedIsBot: false};
+   });
+-  try {
+-    if (out) {
+-      const rows = [{uid: kickUid, username: out.kicked, game: "rummikub", profit: -out.stack}];
+-      if (out.lastMan && !out.winnerIsBot) rows.push({uid: out.winUid, username: out.winName, game: "rummikub", profit: out.winnerProfit, rake: out.rake});
+-      for (const r of rows) await db.collection("gameLog").add({uid: r.uid, username: r.username || "", game: "rummikub", clubId: out.clubId, profit: round2(r.profit || 0), rake: round2(r.rake || 0), tableId, at: Date.now()});
+-      if (out.rake > 0) await db.collection("agentLog").add({clubId: out.clubId, agentUid: "club", kind: "club", amount: round2(out.rake), at: Date.now()});
+-    }
+-  } catch (e) { /* לוג בלבד */ }
+   return {ok: true};
+ });
+@@ -571,7 +566,7 @@
+     const rest = Object.keys(newP);
+ 
+-    if (!playing) { // המתנה: הצ'יפים חוזרים לארנק
++    if (!playing || !rest.length) { // המתנה: הצ'יפים חוזרים לארנק
+       tx.update(memRef, {balance: round2((Number(mem.balance) || 0) + myStack)});
+-      tx.update(tRef, {players: newP, bank});
++      tx.update(tRef, {players: newP, bank, ...(!rest.length && playing ? {phase:"showdown",currentTurn:null} : {})});
+       return {cashout: true, clubId, myStack};
+     }
+@@ -606,4 +601,10 @@
+       if (t.currentTurn === uid) { const s = [...rest].sort(); upd.currentTurn = s[0]; upd.turnStartedAt = Date.now(); }
+     }
++    const changes = Object.fromEntries(rest.map(u=>[u,round2(bank[u] - (t.bank[u] || 0))]));
++    changes[uid] = -myStack;
++    if (rest.length) {
++      entryRake.recordOpen(db,tx,tableId,clubId,t.players,changes,lastMan ? rest[0] : null,rake,{},
++        lastMan ? [] : rest);
++    }
+     upd.bank = bank;
+     if (bankSnap.exists && botDelta !== 0) tx.update(bankRef, {balance: round2((Number(bankSnap.data().balance) || 0) + botDelta)});
+@@ -611,7 +612,4 @@
+     return {surrender: true, clubId, myStack, username: mem.username || ""};
+   });
+-  try {
+-    if (out && out.surrender) await db.collection("gameLog").add({uid, username: out.username, game: "rummikub", clubId: out.clubId, profit: -round2(out.myStack), rake: 0, tableId, at: Date.now()});
+-  } catch (e) { /* לוג בלבד */ }
+   return {ok: true, ...out};
+ });

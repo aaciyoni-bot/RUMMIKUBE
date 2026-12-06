@@ -8,7 +8,7 @@ const RAMI_ENGINE = require("./ramiEngine");
 const {setTimeout: waitForSweep} = require("node:timers/promises");
 
 function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
-  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush, advanceRematch, autoFill, botStepTx}) {
+  RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRamiSettle, histPush, advanceRematch, autoFill, botStepTx}) {
   async function advanceClockTable(ref, expected) {
     if (expected.type === "rami" && expected.freshReq?.id && Date.now() >= expected.freshReq.at + 40000) {
       return db.runTransaction(async tx => {
@@ -118,7 +118,6 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       tx.update(ref, update);
       return {kind:state.phase === "showdown" ? "closed-draw" : "closed-turn"};
     });
-    if (result?.kind === "open-won") await logRummySettle(result.out, result.uid, ref.id);
     if (result?.kind === "closed-won") await logRamiSettle(result.out, result.uid, ref.id);
     return result?.dueAt ? result : result?.kind;
   }

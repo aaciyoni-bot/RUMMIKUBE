@@ -144,25 +144,24 @@ test('worker settles a legal bot win once and refuses a stale turn or invalid in
   const doc = path => ({path,id:path.split('/').at(-1)});
   let pending = Promise.resolve();
   const db = {
-    doc,
+    doc,collection:path=>({doc:()=>doc(path+'/'+Math.random())}),
     runTransaction(fn) {
       const run = pending.then(async () => {
         const writes = [];
         const tx = {get: async ref => ({exists:values.has(ref.path),data:()=>structuredClone(values.get(ref.path))}),
-          update: (ref, updates) => writes.push([ref.path,updates])};
+          set: (ref,updates) => writes.push([ref.path,updates]), update: (ref, updates) => writes.push([ref.path,updates])};
         const result = await fn(tx);
-        for(const [path,update] of writes) Object.assign(values.get(path),update);
+        for(const [path,update] of writes) values.set(path,Object.assign(values.get(path)||{},update));
         return result;
       });
       pending = run.catch(()=>{});
       return run;
     },
   };
-  let logs=0;
   // Exercise the real settlement body already used by the live callable.
   const start=source.indexOf('    const clubId = t.clubId;',source.indexOf('exports.rummySettle = '));
   const deployed = source.includes('async function settleRummyTx(');
-  const end = source.indexOf(deployed ? '\n  }\n}\n' : '  });\n  // יומנים', start);
+  const end = source.indexOf(deployed ? '\n  }\n}\n' : '\n  });', start);
   assert.ok(end > start, 'found complete settlement body');
   const core=source.slice(start,end).replace('tx.update(tRef, {players, bank, phase:', 'tx.update(tRef, {players, bank, board:t.board, phase:');
   const settleRummyTx=vm.runInNewContext('(async (tx,tRef,t,winnerUid)=>{'+core+'})',{
@@ -172,7 +171,7 @@ test('worker settles a legal bot win once and refuses a stale turn or invalid in
   });
   const {advanceClockTable:advance}=createTableClock({
     db,validateGroup,groupPointsSrv:options.groupPoints,RUMMY_FIRST_MELD_MIN:30,
-    settleRummyTx,logRummySettle:async()=>{logs++;},
+    settleRummyTx,
   });
   const ref=doc('tables/table');
   assert.equal(await advance(ref,{...t,turnStartedAt:t.turnStartedAt-1}),undefined);
@@ -185,5 +184,5 @@ test('worker settles a legal bot win once and refuses a stale turn or invalid in
   assert.equal(values.get(ref.path).winner,'bot');
   assert.equal(values.get(ref.path).board[0].tiles.length,3);
   assert.equal(values.get('memberships/human_main')['stats.gamesPlayed'],1);
-  assert.equal(logs,1);
+  if (source.includes('entryRake.recordOpen(')) assert.equal([...values.keys()].filter(k=>k.startsWith('gameLog/')).length,1);
 });

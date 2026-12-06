@@ -14,7 +14,7 @@ const kernel = [
   section('function validateGroup(', 'const rackPenalty'),
   section('const tileValR =', 'function ramiDeal('),
   section('function conserveSplit(', '// ──'),
-  section('async function settleRummyTx(', 'async function logRummySettle'),
+  section('async function settleRummyTx(', '// חלוקה שווה'),
   section('async function settleRamiTx(', 'async function logRamiSettle'),
   section('async function ramiPayoutSrv(', 'async function ramiSeedSrv('),
   section('function cycleStartIL(', 'exports.spinDailyBonus'),
@@ -48,10 +48,10 @@ function fixture() {
       data=pending; return out;
     }
   };
-  const ctx = {exports:{},onCall:fn=>fn,verifiedEmail:()=>'',callerMem:async()=>({}),assertStaff:()=>{},db,round2,entryRake,require:fromServer,DEFAULT_RAKE_PCT:6,RAMI_FRESH_CAP:8,
+  const ctx = {assertParticipant:()=>{},exports:{},onCall:fn=>fn,verifiedEmail:()=>'',callerMem:async()=>({}),assertStaff:()=>{},db,round2,entryRake,require:fromServer,DEFAULT_RAKE_PCT:6,RAMI_FRESH_CAP:8,
     RUMMY_COLORS:fromServer('./ramiEngine').COLORS,HttpsError:Error};
   vm.runInNewContext(section('const rackPenalty =','\n')+ '\n'+kernel,ctx);
-  vm.runInNewContext(section('exports.walletAdjust =','// ══') + section('const BONUS_COOLDOWN_MS', 'const round2') +
+  vm.runInNewContext(section('exports.rummyKick =', 'exports.rummyNewRound =') + section('exports.walletAdjust =','// ══') + section('const BONUS_COOLDOWN_MS', 'const round2') +
     section('exports.spinDailyBonus =','Object.defineProperty(module.exports'),ctx);
   return Object.assign(fixture,{ctx,db,reset:rows=>{data=structuredClone(rows);},rows:()=>data});
 }
@@ -161,4 +161,69 @@ test('an unbalanced closed hand fails before writing any receipt',()=>{
   const invalid=results=>entryRake.record(null,null,'table','main',{},fees,{},'winner',[],{},{},results);
   assert.throws(()=>invalid({a:41,b:-50}),/Unbalanced/);
   assert.throws(()=>invalid({a:Infinity,b:-50}),/Invalid chip amount/);
+});
+
+test('an open table departure journals every funded seat once, including partial shares and a sole-seat refund',async()=>{
+  for(const op of ['rummyLeave','rummyKick']) for(const count of [1,2,3,4]){
+    const f=fixture(),ref='tables/t',ids=Array.from({length:count},(_,i)=>'p'+i);
+    const rows={'clubs/main':{ownerUid:'house',rakePct:10},'memberships/house_main':{balance:100}};
+    const players={},bank={};
+    for(const u of ids){players[u]={username:u,missed:2,stack:50.01};bank[u]=50.01;rows['memberships/'+u+'_main']={balance:25,stats:{}};}
+    rows[ref]={type:'rummikub',clubId:'main',phase:'playing',bank,players};
+    f.reset(rows);f.retry=true;
+    const req={auth:{uid:'p0'},data:{tableId:'t',kickUid:'p0'}};
+    await f.ctx.exports[op](req);const final=f.rows();
+    const logs=Object.entries(final).filter(([k])=>k.startsWith('gameLog/')).map(([,v])=>v);
+    if(count===1){assert.equal(final['memberships/p0_main'].balance,75.01);assert.equal(logs.length,0);}
+    else {
+      assert.equal(logs.length,count);
+      const rake=count===2?500:0;
+      assert.equal(logs.reduce((sum,l)=>sum+units(l.profit),rake),0);
+      assert.equal(final['memberships/house_main'].balance,100+rake/100);
+      for(const u of ids.slice(1)){
+        const row=logs.find(l=>l.uid===u);
+        assert.equal(row.profit,final['memberships/'+u+'_main'].stats.totalProfit);
+        assert.equal(row.game,count===2?'rummikub':'rami-share');
+        assert.equal(row.baseGame,'rummikub');
+      }
+    }
+    await f.ctx.exports[op](req);assert.deepEqual(f.rows(),final);
+  }
+});
+
+test('successive surrenders return unused funds, charge each departing entry once and balance every receipt',async t=>{
+  let runs=0;
+  const f=fixture(), ref={id:'test',toString:()=>'tables/test'};
+  for(const n of [2,3,4]) for(const botSurvivor of [true,false])
+  for(const rate of [0,10]) for(const base of [0.01,50.15,100])
+  for(const mult of [1,3,8]) for(const short of [true,false]) {
+    const bank={}, players={}, ids=Array.from({length:n},(_,i)=>'p'+i);
+    const rows={'clubs/main':{ownerUid:'house',rakePct:rate},'memberships/house_main':{balance:8000}};
+    for(const [i,u] of ids.entries()){
+      const isBot=botSurvivor && i===n-1;
+      bank[u]=short?[0.01,4.73,29.27,120.51][i]:850;
+      players[u]={username:u,isBot,stack:bank[u]};
+      if(!isBot) rows['memberships/'+u+'_main']={username:u,balance:60,stats:{},agentUid:'house',agentPct:50};
+    }
+    rows[ref]={clubId:'main',minBuyIn:base,freshMult:mult,phase:'playing',bank,players}; f.reset(rows);
+    for(const uid of ids.slice(0,-1)){
+      const table=f.rows()[ref], bank={...table.bank}, newP=structuredClone(table.players);
+      delete bank[uid]; delete newP[uid];
+      const memRef='memberships/'+uid+'_main';
+      const before=table.bank[uid];
+      const lost=Math.min(units(before),units(base)*mult);
+      await f.db.runTransaction(tx=>entryRake.surrender({db:f.db,tx,tRef:ref,t:table,uid,club:rows['clubs/main'],memRef,mem:f.rows()[memRef],
+        newP,bank,freshCap:8,split:f.ctx.conserveSplit,increment:fromServer('firebase-admin/firestore').FieldValue.increment}));
+      assert.equal(units(f.rows()[memRef].balance)-6000,units(before)-lost);
+    }
+    const final=f.rows();
+    const journals=Object.entries(final).filter(([k])=>k.startsWith('admin/entryRake/hands/')).map(([,j])=>j);
+    assert.equal(journals.length,n-1);assert.equal(final[ref].phase,'showdown');
+    const charged=Object.keys(Object.assign({},...journals.map(j=>j.perSeat))).sort();
+    assert.deepEqual(charged,[...ids].sort());
+    assert.equal(journals.reduce((n,j)=>n+Object.keys(j.perSeat).length,0),ids.length);
+    for(const j of journals)assert.equal(Object.values(j.results).reduce((sum,v)=>sum+units(v),units(j.total)),0);
+    runs++;
+  }
+  t.diagnostic(runs+' sequential surrender scenarios');
 });
