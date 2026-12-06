@@ -10,6 +10,17 @@ const {setTimeout: waitForSweep} = require("node:timers/promises");
 function createTableClock({db, readHands, hydratePlayers, writeHand, validateGroup, groupPointsSrv,
   RUMMY_FIRST_MELD_MIN, settleRummyTx, settleRamiTx, logRummySettle, logRamiSettle, histPush, advanceRematch, autoFill, botStepTx}) {
   async function advanceClockTable(ref, expected) {
+    if (expected.type === "rami" && expected.freshReq?.id && Date.now() >= expected.freshReq.at + 40000) {
+      return db.runTransaction(async tx => {
+        const t = (await tx.get(ref)).data();
+        if (!t || t.freshReq?.id !== expected.freshReq.id) return null;
+        const log = db.doc("admin/ramiFresh/tables/"+ref.id+"/requests/"+t.freshReq.id);
+        const pending = (await tx.get(log)).data();
+        if (pending?.status === "pending") tx.update(log,{status:"expired",endedAt:Date.now()});
+        tx.update(ref,{freshReq:null});
+        return "fresh-expired";
+      });
+    }
     if (botStepTx && expected.type === "rami" && expected.players?.[expected.currentTurn]?.isBot && !expected.settlePending) {
       await botStepTx(ref.id,{turn:expected.currentTurn,stamp:expected.turnStartedAt,phase:expected.turnPhase});
       return;

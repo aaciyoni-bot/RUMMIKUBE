@@ -16,6 +16,8 @@ on:
       - 'functions/clubTerms.js'
       - 'functions/clubPolicyWiring.patch'
       - 'functions/entryRake.js'
+      - 'functions/ramiFresh.js'
+      - 'functions/ramiFreshWiring.patch'
       - 'functions/entryRakeWiring.patch'
       - 'functions/botPaceWiring.patch'
       - 'functions/ramiCompositionWiring.patch'
@@ -47,6 +49,7 @@ jobs:
           git apply functions/ramiClockParityWiring.patch
           git apply functions/botPaceWiring.patch
           git apply functions/ramiCompositionWiring.patch
+          git apply functions/ramiFreshWiring.patch
           git apply tests/bot-turn-range.patch
           node --test tests/paced-turns.integration.cjs
       - name: Deploy tile voting and automatic seating
@@ -79,6 +82,11 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiBotStepSrv,functions:botTick,functions:rkRamiRematch,functions:ramiNewRound,functions:ramiFreshSrv,functions:ramiSit,functions:ramiAddBot,functions:ramiLeave,functions:rummyMoveSrv,functions:rummyDrawSrv --project rummikube-5c138 --non-interactive
+      - name: Deploy additive fresh and rake settlements
+        if: ${{ contains(github.event.head_commit.message, '[fresh rake]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:ramiFreshSrv,functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick,functions:rkRamiRematch,functions:ramiNewRound,functions:ramiSit,functions:ramiAddBot,functions:rkSetTileAutoFill --project rummikube-5c138 --non-interactive
       - name: Deploy whole-turn deadlines
         if: ${{ contains(github.event.head_commit.message, '[turn deadline]') }}
         env:

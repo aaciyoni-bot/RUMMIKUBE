@@ -1,0 +1,34 @@
+diff --git a/functions/index.js b/functions/index.js
+index ca5ec0c..aa30295 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -859,5 +859,5 @@ function ramiDeal(players, bank, timeBank, timeBankUses) {
+   uids.forEach((uid) => { np[uid] = {...players[uid], threw: [], picked: [], passed: [], recentThrows: null, cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0}; });
+   const discard = [d.pop()];
+-  return {players: np, deck: d, discard, clockClosedStock:null, botDrewAt:null, settlePending:null, phase: "playing", currentTurn: uids[0], turnPhase: "draw", drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: 1, freshReq: null};
++  return {players: np, deck: d, discard, clockClosedStock:null, botDrewAt:null, settlePending:null, phase: "playing", currentTurn: uids[0], turnPhase: "draw", drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: 1, freshReq: null, freshRequestIds: []};
+ }
+ 
+@@ -1748,5 +1748,5 @@ async function settleRamiTx(tx, tRef, t, winnerUid, selectedPolicy) {
+       const results = Object.fromEntries(Object.entries(details).map(([u,d])=>[u,-d.pay]));
+       if (!players[winnerUid].isBot) results[winnerUid] = winnerProfit;
+-      entryRake.record(db, tx, tRef.id, clubId, players, fees, results, players[winnerUid].username || "", (players[winnerUid].cards || []).filter(Boolean), agentCuts);
++      entryRake.record(db, tx, tRef.id, clubId, players, fees, results, players[winnerUid].username || "", (players[winnerUid].cards || []).filter(Boolean), agentCuts, t);
+     }
+     return {entryJournal:paidEntry, rake, winnerProfit, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId, winHand: (players[winnerUid].cards || []).filter(Boolean)};
+@@ -2023,4 +2023,8 @@ exports.ramiFreshSrv = onCall(async (request) => {
+     if (!snap.exists) throw new HttpsError("not-found", "השולחן לא קיים");
+     const t = snap.data();
++    if (t.type === "rami" && t.clubId === "main" && !t.tournamentId) {
++      return require("./ramiFresh").vote({db,tx,ref:tRef,t,uid,data:request.data,HttpsError,
++        deal:() => dealSplit(tx, tableId, ramiDeal(t.players, t.bank || {}, t.timeBank, t.timeBankUses), t.srvAuth)});
++    }
+     requireSrvAuth(t);
+     assertParticipant(t, uid, email);
+@@ -2035,5 +2039,5 @@ exports.ramiFreshSrv = onCall(async (request) => {
+     const allOk = seated.every((u) => approvals[u] || (players[u] && players[u].isBot));
+     if (!allOk) throw new HttpsError("failed-precondition", "לא כל השחקנים אישרו פריש");
+-    const nm = Math.min(RAMI_FRESH_CAP, (Number(t.freshMult) || 1) * 2);
++    const nm = Math.min(RAMI_FRESH_CAP, (Number(t.freshMult) || 1) + 1);
+     const dealt = ramiDeal(players, t.bank || {}, t.timeBank, t.timeBankUses);
+     // srvAuth: הידיים החדשות → priv (פרטי); ציבורי מקבל handCount. גם מנקה חשיפת-סוף-יד קודמת.

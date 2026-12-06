@@ -6,7 +6,9 @@ const journal = db => db.collection('admin/entryRake/hands');
 function calculate(table, club, seats, funded) {
   const configured = Number(table.rakePct ?? club.rakePct ?? 10);
   const rate = Math.max(0, Math.min(100, Number.isFinite(configured) ? configured : 10));
-  const entry = cents(table.minBuyIn);
+  const base = cents(table.minBuyIn);
+  const multiplier = require('./ramiFresh').units(table.freshMult);
+  const entry = base * multiplier;
   const perSeat = {};
   let human = 0, bots = 0;
   for (const [uid, seat] of Object.entries(seats)) {
@@ -18,7 +20,7 @@ function calculate(table, club, seats, funded) {
   return {perSeat, human:human / 100, bots:bots / 100, total:(human + bots) / 100};
 }
 
-function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHand, agentCuts) {
+function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHand, agentCuts, table = {}) {
   const at = Date.now();
   const entries = {};
   for (const [uid, result] of Object.entries(results)) {
@@ -26,7 +28,10 @@ function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHa
     tx.set(db.collection('gameLog').doc(), {uid, username:seats[uid].username || '', clubId, tableId, game:'rami',
       profit:result, entryJournal:true, at, winnerName, winHand});
   }
-  if (Object.keys(entries).length) tx.set(journal(db).doc(), {at, tableId, clubId, entries});
+  if (Object.keys(entries).length) tx.set(journal(db).doc(), {at, tableId, clubId, entries,
+    base: Number(table.minBuyIn) || 0, units: require('./ramiFresh').units(table.freshMult),
+    freshRequestIds:table.freshRequestIds || [], total:fees.total, human:fees.human, bots:fees.bots,
+    perSeat:fees.perSeat, results});
   if (fees.human > 0) tx.set(db.collection('agentLog').doc(), {at, clubId, agentUid:'club', kind:'club', amount:fees.human});
   for (const [agentUid,amount] of Object.entries(agentCuts)) tx.set(db.collection('agentLog').doc(), {at, clubId, agentUid, amount});
 }
@@ -115,7 +120,7 @@ async function surrender({db, tx, tRef, t, uid, club, memRef, mem, newP, bank, f
       details:{[uid]:{username:mem.username||'',pay:lost/100}},endedAt:Date.now()}});
   else if (t.currentTurn===uid) Object.assign(upd,{currentTurn:[...remaining].sort()[0],turnPhase:'draw',drawnThisTurn:false,turnStartedAt:Date.now()});
   tx.update(tRef,upd);
-  record(db,tx,tRef.id,clubId,t.players,fees,results,last?newP[winnerUid].username||'':'',[],agentCuts);
+  record(db,tx,tRef.id,clubId,t.players,fees,results,last?newP[winnerUid].username||'':'',[],agentCuts,t);
   return {surrender:true,entryJournal:true,clubId,myStack:lost/100};
 }
 module.exports.surrender = surrender;
