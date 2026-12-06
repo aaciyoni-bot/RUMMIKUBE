@@ -1,5 +1,5 @@
 diff --git a/functions/index.js b/functions/index.js
-index 39e104e..ac65c87 100644
+index 39e104e..e62f1c9 100644
 --- a/functions/index.js
 +++ b/functions/index.js
 @@ -165,5 +165,5 @@ function generateDeck() {
@@ -99,3 +99,10 @@ index 39e104e..ac65c87 100644
 +      if (selected) require("./ramiFullInfo").recordDecision(db, tx, tRef.id, {...t, players}, plays, state, selected.level, !!plannedId);
        tx.update(tRef, change);
        return;
+@@ -2280,5 +2298,5 @@ exports.botTick = onCall(async (request) => {
+       // שולחן 'full'/'half' שנשאר בלי אף אדם → חוזר ל'ממתין' (שחקן חדש יוכל לשבת ולהתחיל)
+       if (!hasHuman && (t.botKind === "full" || t.botKind === "half")) { await botResetWaitingTx(t.id); acted++; continue; }
+-      if (t.phase === "playing" && !hasHuman) { const p = (t.players || {})[t.currentTurn]; if (p && p.isBot && (now - (Number(t.turnStartedAt) || 0) > 2500)) { await botStepTx(t.id); acted++; } continue; }
++      if (t.phase === "playing" && !hasHuman) { const p = (t.players || {})[t.currentTurn]; if (p && p.isBot && (now >= require("./botPace").due(t))) { await botStepTx(t.id); acted++; } continue; }
+       if (t.phase === "showdown" && !hasHuman) { const endedAt = (t.lastResults && t.lastResults.endedAt) || 0; if (now - endedAt > 4000) { await botRedealTx(t.id); acted++; } }
+     } catch (e) { /* */ }

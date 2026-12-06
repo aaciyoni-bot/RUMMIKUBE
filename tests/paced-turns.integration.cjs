@@ -67,22 +67,19 @@ test('two callers cannot draw twice or discard early, and a stale action cannot 
   tick(pace.due(next));await ctx.step('t',{turn:'a',stamp:next.turnStartedAt,phase:'draw'});
   assert.notEqual(store.get('tables/t/server/botMove').deckKey,planned.deckKey);
 });
-test('whole-turn deadlines average twelve seconds, cap at fifteen and give forced actions two',()=>{
-  let elapsed=0;
-  for(let i=1;i<=10000;i++){
-    const start=1800000000000+i*7919;
-    const t={type:'rami',currentTurn:'bot'+(i%3),turnStartedAt:start,turnSeconds:40,discard:[{}],deck:[{}]};
-    const drawn=pace.due(t), finish=pace.due({...t,turnPhase:'discard',botDrewAt:drawn});
-    const ms=finish-start;
-    assert.ok(ms>=9000 && ms<=15000 && drawn<finish);
-    assert.equal(pace.due({...t,turnPhase:'discard',botDrewAt:start+16000}),finish);
-    assert.equal(pace.due(t,'move'),finish);
-    assert.equal(pace.due(t,'pass')-start,2000);
-    assert.equal(pace.due({...t,discard:[]})-start,2000);
-    assert.ok(pace.due({...t,turnSeconds:10},'discard')<start+10000);
-    elapsed+=ms;
+test('test speed finishes each bot turn at two seconds including any draw',()=>{
+  for (const uid of ['a','b','c']) {
+    for (const turnSeconds of [10,40]) {
+      const start=1800000000000;
+      const t={type:'rami',clubId:'main',turnStartedAt:start,currentTurn:uid,turnSeconds,deck:[{}],discard:[{}]};
+      for (const pile of [[],[{}]]) assert.equal(pace.due({...t,discard:pile}),start+800);
+      for (const botDrewAt of [start+800,start+1600,start+2500])
+        assert.equal(pace.due({...t,turnPhase:'discard',botDrewAt}),start+2000);
+      const open={...t,type:'rummikub'};
+      for(const kind of ['move','pass']) assert.equal(pace.due(open,kind),start+2000);
+      assert.equal(pace.due({...t,tournamentId:'t'}),start+2000);
+    }
   }
-  assert.ok(Math.abs(elapsed/10000-12000)<60);
 });
 test('continue vote starts a clean hand on the same table and preserves its balances',async()=>{
   const {ctx,start} = fixture(), table=start(), ended=1800000000100;
