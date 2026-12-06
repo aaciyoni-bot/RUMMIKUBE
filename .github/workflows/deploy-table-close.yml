@@ -1,0 +1,27 @@
+name: Deploy owner table closure
+on:
+  push:
+    branches: [codex/table-clock-release]
+    paths:
+      - '.github/workflows/deploy-table-close.yml'
+      - 'functions/closeTileTable.js'
+      - 'functions/closeTileWiring.patch'
+      - 'tests/close-tile-table.test.cjs'
+permissions:
+  contents: read
+concurrency: rummikube-owner-close
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions
+      - run: git apply functions/closeTileWiring.patch && node --test tests/close-tile-table.test.cjs
+      - name: Deploy owner table closure
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:rkOwnerCloseTileTable --project rummikube-5c138 --non-interactive
