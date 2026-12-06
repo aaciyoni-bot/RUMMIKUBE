@@ -1038,7 +1038,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v258';
+        window.__APP_VER = 'v259';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2302,7 +2302,7 @@ function closedWeekEntry(weeks, start) {
             const uids = Object.keys(players).sort();
             const np = {};
             uids.forEach(uid => { np[uid] = { ...players[uid], picked: [], passed: [], threw: [], recentThrows: null, cards: d.splice(0, 14), missed: 0, stack: (bank && bank[uid]) || 0, tb: Math.max(0, Number(timeBank) || 0), tbUses: Math.max(0, Number(timeBankUses) || 0), tbBonus: 0, tbBonusAt: 0 }; });
-            return { players: np, deck: d, discard: [d.pop()], botDrewAt:null, clockClosedStock:null, settlePending:null, phase: 'playing', currentTurn: uids[0], turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: mult || 1, freshReq: null };
+            return { players: np, deck: d, discard: [d.pop()], botDrewAt:null, clockClosedStock:null, settlePending:null, phase: 'playing', currentTurn: uids[0], turnPhase: 'draw', drawnThisTurn: false, turnStartedAt: Date.now(), winner: null, lastResults: null, freshMult: mult || 1, freshReq: null, freshRequestIds: [] };
         };
         const RAMI_FRESH_CAP = 8;
 
@@ -3204,7 +3204,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-emerald-300 font-black mb-1">🃏 ג'וקר</div>מחליף כל אבן בקומבינציה. שווה הרבה — נצל אותו!</div>
                                     <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-emerald-300 font-black mb-1">🖐️ הלוח והמגש</div>גרור אבנים מ<b>המגש</b> התחתון ל<b>לוח</b> העליון כדי לבנות קומבינציות. רווח (תא ריק) מפריד בין קבוצות. "✨ סדר לי" מסדר אוטומטית.</div>
                                     <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-emerald-300 font-black mb-1">🏆 רד וגמור</div>כשכל היד מסודרת בקומבינציות חוקיות — הכפתור "רד וגמור" נדלק. לחיצה = ניצחון!</div>
-                                    <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-amber-300 font-black mb-1">🔥 פריש</div>מציע חלוקה מחדש (אבנים חדשות לכולם) והכפלת המשחק ×2 — רק בהסכמת כולם.</div>
+                                    <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-amber-300 font-black mb-1">🔥 פריש</div>מציע חלוקה מחדש (אבנים חדשות לכולם) והוספת סכום כניסה אחד לשווי המשחק — רק בהסכמת כולם.</div>
                                     <div className="rounded-xl bg-slate-950/50 border border-white/10 p-3"><div className="text-rose-300 font-black mb-1">❤️ טורניר (חיים)</div>בטורניר אין כסף בכל יד — מי שהכי רחוק מירידה מאבד חיים; ב-0 חיים מודחים. האחרון ששורד זוכה בפרס.</div>
                                 </div>
                                 <button onClick={() => setOpen(false)} className="w-full mt-4 bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white py-3 rounded-2xl font-black shadow-lg">הבנתי, בהצלחה! 🍀</button>
@@ -10876,14 +10876,18 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const others = Object.keys(players || {}).filter(u => u !== uid);
                 return others.length > 0 && others.every(u => players[u] && players[u].isBot);
             };
+            const clubFresh = !practice && t?.clubId === 'main' && !t?.tournamentId;
+            const sendFresh = (action, requestId, botUid = null) => callFn('ramiFreshSrv',
+                {tableId:t.id,action,requestId,botUid,turnStartedAt:t.turnStartedAt}).catch(e=>showToast(fnErr(e),'error'));
             const doReDeal = (cur) => {
-                const nm = Math.min(RAMI_FRESH_CAP, (Number(cur.freshMult) || 1) * 2);
+                const nm = Math.min(RAMI_FRESH_CAP, (Number(cur.freshMult) || 1) + 1);
                 return { ...ramiDealC(cur.players, cur.bank || {}, nm, cur.timeBank, cur.timeBankUses) };
             };
             // הכפתור פותח חלון מעוצב (במקום confirm לבן של הדפדפן); האישור מריץ את ההצעה
             const proposeFresh = () => setAskFreshOpen(true);
             const doProposeFresh = () => {
                 setAskFreshOpen(false);
+                if (clubFresh) return sendFresh('propose',crypto.randomUUID());
                 freshTx(cur => {
                     if (cur.phase !== 'playing' || cur.freshReq) return null;
                     if ((Number(cur.freshMult) || 1) >= RAMI_FRESH_CAP) return null;
@@ -10893,7 +10897,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     return { freshReq: { by: user.uid, byName: (cur.players[user.uid] || {}).username || '', approvals: { [user.uid]: true }, at: Date.now() } };
                 });
             };
-            const respondFresh = (approve, asUid) => freshTx(cur => {
+            const respondFresh = (approve, asUid, expired = false) => {
+                if (clubFresh && t.freshReq?.id && asUid) return sendFresh('botVote',t.freshReq.id,asUid);
+                if (clubFresh && t.freshReq?.id) return sendFresh(expired ? 'expire' : approve ? 'approve' : 'decline',t.freshReq.id);
+                return freshTx(cur => {
                 const req = cur.freshReq; if (!req) return null;
                 if (!approve) return { freshReq: null };
                 const who = asUid || user.uid;
@@ -10905,7 +10912,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     return doReDeal(cur);
                 }
                 return { freshReq: { ...req, approvals } };
-            });
+                });
+            };
 
             const leaveTable = async () => {
                 if (practice) {onLeave();return;}
@@ -11351,8 +11359,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             useEffect(() => {
                 if (!t || t.phase !== 'playing' || !t.freshReq) return;
                 const age = Date.now() - (t.freshReq.at || 0);
-                if (age > 40000) { respondFresh(false); return; }
-                const tm = setTimeout(() => respondFresh(false), Math.max(1500, 40000 - age));
+                if (age >= 40000) { respondFresh(false,null,true); return; }
+                const tm = setTimeout(() => respondFresh(false,null,true), Math.max(1500, 40000 - age));
                 return () => clearTimeout(tm);
             }, [t && t.freshReq, t && t.phase]);
 
@@ -11519,7 +11527,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const sortControls = <TileSortControls onRuns={sortRuns} onSets={sortSets} onArrange={autoArrange} />;
             const actionBar = isSeated
                 ? <div className="shrink-0 flex gap-2 px-3 py-2 border-t border-white/8 bg-slate-950/70" style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom, 0px))' }}>
-                    {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="flex-1 bg-amber-600/90 hover:bg-amber-500 disabled:opacity-30 text-white py-3 rounded-2xl font-black shadow-lg">פריש ×2 🔥</button>}
+                    {!t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="flex-1 bg-amber-600/90 hover:bg-amber-500 disabled:opacity-30 text-white py-3 rounded-2xl font-black shadow-lg">פריש 🔥</button>}
                     <button onClick={doGoOut} disabled={!goOut} className="flex-[2] bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 disabled:opacity-30 text-white py-3 rounded-2xl font-black text-lg shadow-lg">רד וגמור! 🏆</button>
                 </div>
                 : <div className="shrink-0 flex px-3 py-2 border-t border-white/8 bg-slate-950/70" style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom, 0px))' }}>
@@ -11547,7 +11555,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 <button type="button" className="tile-control" onClick={e=>{e.currentTarget.closest('details').open=false;compactHand();}}>צמצם רווחים במדפים</button>
                                 <button type="button" className="tile-control rk-orient-action" onClick={e=>{e.currentTarget.closest('details').open=false;window.dispatchEvent(new Event('rk-choose-orientation'));}}>כיוון מסך</button>
                                     {myTurn && myTbUses > 0 && myTb > 0 && <button onClick={activateTimeBank} className="tile-control">בנק זמן +{myTb}s</button>}
-                                    {!practice && !t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש ×2</button>}
+                                    {!practice && !t.tournamentId && <button onClick={proposeFresh} disabled={!canFresh} className="tile-control">פריש</button>}
                                     {isGod && <button onClick={() => setGodOpen(o=>!o)} className="tile-control">GOD</button>}
                                     <RulesHelp className="tile-control" label="הוראות המשחק" />
                                     {practice ? <button onClick={practice.replay} className="tile-control">משחק חדש</button> : <>
@@ -11627,15 +11635,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                             </div>, document.body);
                     })()}
-                    {/* פריש: הצעה הדורשת הסכמת כולם → חלוקה מחדש וכפול ×2 */}
+                    {/* פריש: הצעה הדורשת הסכמת כולם → חלוקה מחדש והוספת סכום כניסה */}
                     {/* חלון אישור פריש מעוצב (במקום confirm הלבן של הדפדפן) */}
                     {askFreshOpen && ReactDOM.createPortal(
                         <div dir="rtl" className="fixed inset-0 z-[320] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setAskFreshOpen(false)}>
                             <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border border-amber-400/25" onClick={e => e.stopPropagation()}>
                                 <div className="text-5xl mb-2">🔥</div>
-                                <h3 className="text-xl font-black text-white mb-2">פריש — הכפלת המשחק ×2</h3>
-                                <p className="text-slate-300 text-sm font-bold mb-1">חלוקה מחדש: כל השחקנים מקבלים <span className="text-amber-300">אבנים חדשות לגמרי</span>, וסכום המשחק <span className="text-amber-300">מוכפל ×2</span>.</p>
-                                <p className="text-slate-500 text-xs font-bold mb-1">מ-{formatMoney(round2((Number(t.minBuyIn) || 0) * freshMult))} נק׳ ל-<span className="text-amber-300 font-black">{formatMoney(round2((Number(t.minBuyIn) || 0) * Math.min(RAMI_FRESH_CAP, freshMult * 2)))} נק׳</span></p>
+                                <h3 className="text-xl font-black text-white mb-2">פריש — הוספת סכום כניסה</h3>
+                                <p className="text-slate-300 text-sm font-bold mb-1">חלוקה מחדש: כל השחקנים מקבלים <span className="text-amber-300">אבנים חדשות לגמרי</span>, וסכום המשחק <span className="text-amber-300">עולה בסכום הכניסה המקורי</span>.</p>
+                                <p className="text-slate-500 text-xs font-bold mb-1">מ-{formatMoney(round2((Number(t.minBuyIn) || 0) * freshMult))} נק׳ ל-<span className="text-amber-300 font-black">{formatMoney(round2((Number(t.minBuyIn) || 0) * Math.min(RAMI_FRESH_CAP, freshMult + 1)))} נק׳</span></p>
                                 <p className="text-slate-500 text-[11px] font-bold mb-5">דורש הסכמת כל השחקנים</p>
                                 <div className="flex gap-3">
                                     <button onClick={() => setAskFreshOpen(false)} className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-3 rounded-2xl font-black border border-white/10">ביטול</button>
@@ -11648,9 +11656,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         <div dir="rtl" className="fixed inset-0 z-[300] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
                             <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
                                 <div className="text-4xl mb-2">🔥</div>
-                                <h3 className="text-xl font-black text-white mb-1">פריש — הכפלת המשחק ×2</h3>
+                                <h3 className="text-xl font-black text-white mb-1">פריש — הוספת סכום כניסה</h3>
                                 <p className="text-slate-400 text-sm font-bold mb-1"><span className="text-amber-300">{freshReq.byName || 'שחקן'}</span> מציע לשדרג את היד</p>
-                                <p className="text-slate-500 text-xs font-bold mb-4">אם כולם מסכימים — מחלקים מחדש והשווי מוכפל (×{Math.min(RAMI_FRESH_CAP, freshMult * 2)}).</p>
+                                <p className="text-slate-500 text-xs font-bold mb-4">אם כולם מסכימים — מחלקים מחדש והשווי עולה בסכום כניסה אחד (×{Math.min(RAMI_FRESH_CAP, freshMult + 1)}).</p>
                                 <div className="text-[11px] text-slate-400 font-bold mb-2">אישרו {freshApprovedCount}/{uids.length}</div>
                                 {/* אינדיקציה מי אישר ומי עדיין לא (בוטים מסכימים תמיד) */}
                                 <div className="flex flex-wrap justify-center gap-1.5 mb-4">
