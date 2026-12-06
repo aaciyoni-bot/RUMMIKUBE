@@ -42,11 +42,15 @@ test("uses a winning stock draw and the engine keeps all physical stones", () =>
     assert.equal(state.winner,"a"); assert.equal(plays.source,"deck");
     assert.equal(new Set([...state.deck,...state.discard,...state.players.a.cards].map(x=>x.id)).size,106);
 });
-test("policy only applies at ordinary main-club tables with one to three bots and one human", () => {
+test("policy only applies at ordinary main-club tables with every mixed lineup of two to four seats", () => {
     const t = {type:"rami",clubId:"main",currentTurn:"a",players:{a:{isBot:true},b:{isBot:true},c:{isBot:true},d:{isBot:false}}};
-    for (const players of [t.players,{a:t.players.a,b:t.players.b,d:t.players.d},{a:t.players.a,d:t.players.d}])
-        assert.ok(Policy.isClubGame({...t,players}));
-    for (const change of [{type:"rummikub"},{tournamentId:"x"},{clubId:"other"},{currentTurn:"d"},{players:{...t.players,b:{isBot:false}}}])
+    for (let count=1;count<=3;count++) for (let humans=1;count+humans<=4;humans++) {
+        const players = Object.fromEntries(Array.from({length:count+humans},(_,i)=>[String(i),{isBot:i<count}]));
+        assert.deepEqual(Policy.matchup({...t,players}),{count,humans});
+        assert.ok(Policy.isClubGame({...t,players,currentTurn:"0"}));
+        assert.equal(Policy.isClubGame({...t,players,currentTurn:String(count)}),false);
+    }
+    for (const change of [{type:"rummikub"},{tournamentId:"x"},{clubId:"other"},{currentTurn:"d"},{players:{a:{isBot:true},b:{isBot:true}}},{players:{a:{},b:{}}}])
         assert.ok(!Policy.isClubGame({...t,...change}));
 });
 test("receipt belongs to the authenticated account and exact version; policy also requires an enabled switch", async () => {
@@ -94,4 +98,26 @@ test("the owner's breakdown preserves previous three-bot results and keeps small
     const result = await policy.manage(db,{auth:{},data:{action:"getTarget"}},Error,()=>true);
     assert.deepEqual(result.groups,[{count:1,played:4,wins:2},{count:2,played:2,wins:1},{count:3,played:6,wins:4}]);
     assert.equal(policy.chooseLevel({targetPct:99},0.999999),"advanced");
+});
+test("multi-human results stay with the original matchup through selection, reporting and settlement", async () => {
+    const policy = require("../functions/ramiDifficulty");
+    const config = {targetPct:99, byBotCount:{1:{advancedGames:9}},byMatchup:{"1v3":{advancedGames:8,advancedWins:4},"2v2":{basicGames:5,basicWins:2}}};
+    const db = {doc:path => ({path,get:async()=>({data:()=>config})})};
+    const tx = {get:async ref=>({data:()=>ref.path.startsWith("admin/") ? config : undefined})};
+    const result = await policy.manage(db,{auth:{},data:{action:"getTarget"}},Error,()=>true);
+    assert.equal(result.matchups.length,6);
+    for (const [count,humans,played,wins] of [[1,1,9,0],[1,2,0,0],[1,3,8,4],[2,2,5,2]]) {
+        assert.deepEqual(result.matchups.find(g=>g.count===count && g.humans===humans),{count,humans,played,wins});
+    }
+    for (const [count,humans] of [[1,2],[1,3],[2,2]]) {
+        const deal = await policy.pick(db,tx,"table","deck",{count,humans});
+        assert.deepEqual(deal,{deckKey:"deck",target:99,level:"advanced",count,humans});
+        for (const won of [true,false]) {
+            let patch;
+            policy.recordResult(db,{set(ref,value,opts){assert.equal(ref.path,"admin/ramiBotPolicy");assert.equal(opts.merge,true);patch=value;}},deal,won);
+            const update = patch.byMatchup[count+"v"+humans];
+            assert.ok(update.advancedGames);
+            assert.equal(!!update.advancedWins,won);
+        }
+    }
 });

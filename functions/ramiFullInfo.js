@@ -123,13 +123,15 @@ function basicMove(t) {
     return {source,drop,goOut:false};
 }
 
-function botCount(t) {
+function matchup(t) {
     const seats = Object.values(t.players || {});
-    if (t.type !== "rami" || t.clubId !== "main" || t.tournamentId || seats.length < 2 || seats.length > 4) return 0;
-    return seats.filter(p => !p.isBot).length === 1 ? seats.length - 1 : 0;
+    if (t.type !== "rami" || t.clubId !== "main" || t.tournamentId || seats.length < 2 || seats.length > 4) return null;
+    const count = seats.filter(p => p.isBot).length;
+    const humans = seats.length - count;
+    return count && humans ? {count,humans} : null;
 }
 function isClubGame(t) {
-    return botCount(t) > 0 && !!t.players?.[t.currentTurn]?.isBot;
+    return !!matchup(t) && !!t.players?.[t.currentTurn]?.isBot;
 }
 // One private record per committed turn, including reshuffles and the actual offered tiles.
 function recordDecision(db, tx, tableId, table, plays, state, level, continuation = false) {
@@ -147,4 +149,4 @@ function recordDecision(db, tx, tableId, table, plays, state, level, continuatio
         drawn:plays.drawn || null, dropped:plays.dropped || null, winner:state.winner || null,
     });
 }
-module.exports = {chooseMove, basicMove, botCount, isClubGame, recordDecision};
+module.exports = {chooseMove, basicMove, matchup, isClubGame, recordDecision};

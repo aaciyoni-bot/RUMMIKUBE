@@ -7,11 +7,11 @@ index e62f1c9..16156e3 100644
      let measured = selectedPolicy;
      const seats = Object.values(players);
 -    if (!measured && t.clubId === "main" && !t.tournamentId && seats.length === 4 && seats.filter(s => s.isBot).length === 3) {
-+    const count = require("./ramiFullInfo").botCount(t);
-+    if (!measured && count) {
++    const matchup = require("./ramiFullInfo").matchup(t);
++    if (!measured && matchup) {
        const tiles = [...(t.deck || []), ...(t.discard || []), ...seats.flatMap(s => (s.cards || []).filter(Boolean))];
        measured = await difficulty.previous(db, tx, tRef.id, require("./tableClock").fingerprint(tiles));
-+      if (!measured && await clubTerms.allHumansAccepted(db, tx, players)) measured = {count,level:"unplayed"};
++      if (!measured && await clubTerms.allHumansAccepted(db, tx, players)) measured = {...matchup,level:"unplayed"};
      }
      difficulty.recordResult(db, tx, measured, !!players[winnerUid].isBot);
      // כתיבות
@@ -20,7 +20,7 @@ index e62f1c9..16156e3 100644
        const difficulty = require("./ramiDifficulty");
        const fullInfo = require("./ramiFullInfo").isClubGame(t) && await clubTerms.allHumansAccepted(db, tx, t.players);
 -      const selected = fullInfo ? await difficulty.pick(db, tx, tableId, deckKey) : null;
-+      const selected = fullInfo ? await difficulty.pick(db, tx, tableId, deckKey, require("./ramiFullInfo").botCount(t)) : null;
++      const selected = fullInfo ? await difficulty.pick(db, tx, tableId, deckKey, require("./ramiFullInfo").matchup(t)) : null;
        const planRef = db.doc(`tables/${tableId}/server/botMove`);
        const pending = t.turnPhase === "discard" ? (await tx.get(planRef)).data() : null;
        const plannedId = pending?.uid === cur && pending.stamp === t.turnStartedAt && pending.deckKey === deckKey ? pending.dropId : null;

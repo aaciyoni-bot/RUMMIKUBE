@@ -5,7 +5,8 @@ const policyRef = db => db.doc("admin/ramiBotPolicy");
 const handRef = (db,id) => db.doc(`tables/${id}/server/clubPolicy`);
 
 // The original top-level counters contain only three-bot games.
-function stats(data, count) {
+function stats(data, count, humans = 1) {
+    if (humans > 1) return data.byMatchup?.[count + "v" + humans] || {};
     return count === 3 ? data : data.byBotCount?.[count] || {};
 }
 function totals(group) {
@@ -14,7 +15,14 @@ function totals(group) {
 }
 function view(data = {}) {
     const target = Number.isInteger(data.targetPct) ? data.targetPct : 80;
-    return {target, ...totals(data), groups:[1,2,3].map(count => ({count, ...totals(stats(data,count))}))};
+    const groups = [1,2,3].map(count => ({count, ...totals(stats(data,count))}));
+    const matchups = [];
+    for (let count = 1; count <= 3; count++) {
+        for (let humans = 1; count + humans <= 4; humans++) {
+            matchups.push({count, humans, ...totals(stats(data,count,humans))});
+        }
+    }
+    return {target, ...totals(data), groups, matchups};
 }
 
 function chooseLevel(data, sample) {
@@ -28,14 +36,14 @@ function chooseLevel(data, sample) {
     return sample < weight ? "advanced" : "basic";
 }
 
-async function pick(db, tx, id, deckKey, count = 3) {
+async function pick(db, tx, id, deckKey, {count,humans} = {count:3,humans:1}) {
     const ref = handRef(db,id);
     const previous = (await tx.get(ref)).data();
     if (previous?.deckKey === deckKey) return previous;
     const config = (await tx.get(policyRef(db))).data() || {};
     const target = view(config).target;
-    const level = chooseLevel({...stats(config,count),targetPct:target}, randomInt(1000000)/1000000);
-    return {deckKey, target, level, count};
+    const level = chooseLevel({...stats(config,count,humans),targetPct:target}, randomInt(1000000)/1000000);
+    return {deckKey, target, level, count, humans};
 }
 
 function remember(db, tx, id, selected) {
@@ -53,7 +61,11 @@ function recordResult(db, tx, selected, won) {
     const updates = {[`${selected.level}Games`]:FieldValue.increment(1)};
     if (won) updates[`${selected.level}Wins`] = FieldValue.increment(1);
     const count = selected.count ?? 3;
-    tx.set(policyRef(db), count === 3 ? updates : {byBotCount:{[count]:updates}}, {merge:true});
+    const humans = selected.humans ?? 1;
+    let patch = updates;
+    if (humans > 1) patch = {byMatchup:{[count + "v" + humans]:updates}};
+    else if (count !== 3) patch = {byBotCount:{[count]:updates}};
+    tx.set(policyRef(db), patch, {merge:true});
 }
 
 async function manage(db, request, HttpsError, mayManage) {
