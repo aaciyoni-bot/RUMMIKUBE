@@ -1038,7 +1038,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v259';
+        window.__APP_VER = 'v260';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2115,7 +2115,16 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
             } catch(e) {}
         };
 
-        const GAME_LABEL = (g) => (GAMES.find(x => x.id === g) || {}).label || g;
+        const isRamiShare = row => row.game === 'rami-share';
+        const reportGame = row => isRamiShare(row) ? 'rami' : row.game;
+        const reportDay = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'});
+        function inReportDates(at, from, to) {
+            if (!from && !to) return true;
+            if (!Number.isFinite(at)) return false;
+            const day = reportDay.format(at);
+            return (!from || day >= from) && (!to || day <= to);
+        }
+        const GAME_LABEL = (g) => g === 'rami-share' ? 'זיכוי מפרישת יריב' : (GAMES.find(x => x.id === g) || {}).label || g;
         const isGameResultLog = row => typeof row.game === 'string' && row.game !== '' &&
             !['cashier', 'adjust', 'test_credit'].includes(row.game);
         function summarizeWalletMovements(rows) {
@@ -5097,7 +5106,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     const agg = {};
                     (logAll || []).forEach(e => {
                         if (!e.uid || (e.at || 0) < cutoff || !isGameResultLog(e)) return;
-                        if (gtab !== 'all' && e.game !== gtab) return;
+                        if (isRamiShare(e) || (gtab !== 'all' && e.game !== gtab)) return;
                         if (!agg[e.uid]) agg[e.uid] = { uid: e.uid, username: e.username || '', profit: 0, games: 0, wins: 0 };
                         agg[e.uid].profit = round2(agg[e.uid].profit + (Number(e.profit) || 0));
                         agg[e.uid].games++;
@@ -5179,18 +5188,23 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
            ================================================================ */
         function PlayerFileModal({ mem, agentName, canEdit, onClose, showToast }) {
             const [log, setLog] = useState(null);
+            const [logError, setLogError] = useState(false);
+            const [retryLog, setRetryLog] = useState(0);
             const [phone, setPhone] = useState(mem.phone || '');
             const [notes, setNotes] = useState(mem.notes || '');
             useEffect(() => {
+                let active = true;
+                setLog(null); setLogError(false);
                 (async () => {
                     try {
                         const q = window.fb.query(window.fb.collection(window.fb.db, "gameLog"),
                             window.fb.where("uid", "==", mem.uid), window.fb.where("clubId", "==", CLUB_ID));
                         const snap = await window.fb.getDocs(q);
-                        setLog(snap.docs.map(d => d.data()));
-                    } catch(e) { setLog([]); }
+                        if (active) setLog(snap.docs.map(d => d.data()));
+                    } catch(e) { if (active) setLogError(true); }
                 })();
-            }, [mem.uid]);
+                return () => { active = false; };
+            }, [mem.uid,retryLog]);
             const saveDetails = async () => {
                 try {
                     await window.fb.updateDoc(window.fb.doc(window.fb.db, "memberships", mem.id), { phone: phone.trim(), notes: notes.trim() });
@@ -5202,17 +5216,18 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const rows = periodRows.filter(isGameResultLog);
                 const profit = round2(rows.reduce((a, e) => a + (Number(e.profit) || 0), 0));
                 const byGame = {};
-                rows.forEach(e => { const g = e.game || '?'; byGame[g] = byGame[g] || { n: 0, p: 0 }; byGame[g].n++; byGame[g].p = round2(byGame[g].p + (Number(e.profit) || 0)); });
-                return { games: rows.length, profit, wins: rows.filter(e => (e.profit || 0) > 0).length, byGame, wallet: summarizeWalletMovements(periodRows) };
+                rows.forEach(e => { const g = reportGame(e) || '?'; byGame[g] = byGame[g] || { n: 0, p: 0 }; if (!isRamiShare(e)) byGame[g].n++; byGame[g].p = round2(byGame[g].p + (Number(e.profit) || 0)); });
+                const completed = rows.filter(e => !isRamiShare(e));
+                return { games: completed.length, profit, wins: completed.filter(e => (e.profit || 0) > 0).length, byGame, wallet: summarizeWalletMovements(periodRows) };
             };
             const cyc0 = cycleStartIL(0), cyc1 = cycleStartIL(1);
             const periods = log === null ? null : [
-                ['המחזור הנוכחי (משני 00:01)', periodStats(cyc0, null)],
+                ['המחזור הנוכחי (משלישי 00:01)', periodStats(cyc0, null)],
                 ['המחזור הקודם', periodStats(cyc1, cyc0)],
                 ['30 יום אחרונים', periodStats(Date.now() - 30 * 24 * 3600 * 1000, null)],
             ];
             const lifetime = mem.stats || {};
-            const GAME_HEB = { rami: 'רמי', rummikub: 'רמי הורדות', poker: 'פוקר', durak: 'דוראק', shesh: 'שש-בש', president: 'פרזידנט', yaniv: 'יניב', bridge: "ברידג'", gin: "ג'ין רמי", twist: 'טוויסט', ofc: 'פוקר סיני', tournament: 'טורניר', adjust: 'תיקון' };
+            const GAME_HEB = { 'rami-share':'זיכוי מפרישת יריב', rami: 'רמי', rummikub: 'רמי הורדות', poker: 'פוקר', durak: 'דוראק', shesh: 'שש-בש', president: 'פרזידנט', yaniv: 'יניב', bridge: "ברידג'", gin: "ג'ין רמי", twist: 'טוויסט', ofc: 'פוקר סיני', tournament: 'טורניר', adjust: 'תיקון' };
             // יומן גולמי: 300 השורות האחרונות, חדש למעלה
             const rawLog = useMemo(() => (log || []).filter(isGameResultLog).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300), [log]);
             const walletLog = useMemo(() => (log || []).filter(e => ['cashier', 'adjust', 'test_credit'].includes(e.game)).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300), [log]);
@@ -5240,7 +5255,9 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                             </div>
                         )}
-                        {log === null ? (
+                        {logError ? (
+                            <div role="alert" className="text-center py-8">טעינת יומן השחקן נכשלה. <button onClick={()=>setRetryLog(n=>n+1)}>נסה שוב</button></div>
+                        ) : log === null ? (
                             <div className="text-center py-10 text-emerald-500"><i className="fa-solid fa-spinner fa-spin text-2xl"></i></div>
                         ) : (
                             <div className="space-y-3">
@@ -5267,7 +5284,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 </div>
                                 {rawLog.length > 0 && (
                                     <div className="bg-slate-950/60 border border-white/5 rounded-2xl p-3">
-                                        <div className="text-slate-300 font-black text-xs mb-2">יומן משחקים ({rawLog.length}) · שולחן ותוצאה</div>
+                                        <div className="text-slate-300 font-black text-xs mb-2">יומן משחקים ({rawLog.filter(e => !isRamiShare(e)).length}){rawLog.some(isRamiShare) && ' · כולל זיכויים מפרישה'} · שולחן ותוצאה</div>
                                         <div className="max-h-56 overflow-y-auto flex flex-col gap-1 pl-1">
                                             {rawLog.map((e, i) => (
                                                 <div key={i} className="flex items-center gap-2 text-[11px] font-bold bg-slate-900/50 rounded-lg px-2.5 py-1.5">
@@ -5947,26 +5964,23 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // הדוח נטען מעצמו - בלי כפתור "טען דוח"
             useEffect(() => { loadLogs(); }, []);
 
-            const entriesInDate = (logs || []).filter(l => {
-                if (fFrom && l.at < new Date(fFrom).getTime()) return false;
-                if (fTo && l.at > new Date(fTo).getTime() + 24 * 3600 * 1000) return false;
-                return true;
-            });
-            const filtered = entriesInDate.filter(l => isGameResultLog(l) && (fGame === 'all' || l.game === fGame));
+            const entriesInDate = (logs || []).filter(l => inReportDates(l.at, fFrom, fTo));
+            const filtered = entriesInDate.filter(l => isGameResultLog(l) && (fGame === 'all' || reportGame(l) === fGame));
             const totalsByGame = {};
             filtered.forEach(l => {
-                if (!totalsByGame[l.game]) totalsByGame[l.game] = { count: 0, profit: 0 };
-                totalsByGame[l.game].count++;
-                totalsByGame[l.game].profit = round2(totalsByGame[l.game].profit + (l.profit || 0));
+                const game = reportGame(l);
+                if (!totalsByGame[game]) totalsByGame[game] = { count: 0, profit: 0 };
+                if (!isRamiShare(l)) totalsByGame[game].count++;
+                totalsByGame[game].profit = round2(totalsByGame[game].profit + (Number(l.profit) || 0));
             });
 
             const exportMyCSV = () => {
                 const rows = [['תאריך', 'שעה', 'משחק', 'שולחן', 'רווח/הפסד']];
                 filtered.forEach(l => {
                     const d = new Date(l.at);
-                    rows.push([d.toLocaleDateString('he-IL'), d.toLocaleTimeString('he-IL'), GAME_LABEL(l.game), tableCode(l.tableId), l.profit]);
+                    rows.push([d.toLocaleDateString('he-IL',{timeZone:'Asia/Jerusalem'}), d.toLocaleTimeString('he-IL',{timeZone:'Asia/Jerusalem'}), GAME_LABEL(l.game), tableCode(l.tableId), l.profit]);
                 });
-                rows.push([]); rows.push(['סה"כ', '', filtered.length + ' משחקים', '', round2(filtered.reduce((s, l) => s + (l.profit || 0), 0))]);
+                rows.push([]); rows.push(['סה"כ', '', filtered.filter(l => !isRamiShare(l)).length + ' משחקים', '', round2(filtered.reduce((s, l) => s + (l.profit || 0), 0))]);
                 downloadCSV(rows, `my-report-${new Date().toISOString().slice(0,10)}.csv`);
             };
 
@@ -7358,7 +7372,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 const logs = data.logs.filter(inWk);
                 const ownerUid = clubSettings?.ownerUid || (data.mems.find(m => [ROLES.CLUB_OWNER, ROLES.SUPER_ADMIN].includes(m.role)) || {}).uid || '';
                 const byUid = {};
-                logs.forEach(l => { if (!l.uid || (!isGameResultLog(l) && l.game !== 'adjust')) return; byUid[l.uid] = byUid[l.uid] || { result: 0, rake: 0, n: 0 }; const b = byUid[l.uid]; b.result = round2(b.result + (Number(l.profit) || 0)); b.rake = round2(b.rake + (Number(l.rake) || 0)); if (isGameResultLog(l)) b.n++; });
+                logs.forEach(l => { if (!l.uid || (!isGameResultLog(l) && l.game !== 'adjust')) return; byUid[l.uid] = byUid[l.uid] || { result: 0, rake: 0, n: 0 }; const b = byUid[l.uid]; b.result = round2(b.result + (Number(l.profit) || 0)); b.rake = round2(b.rake + (Number(l.rake) || 0)); if (isGameResultLog(l) && !isRamiShare(l)) b.n++; });
                 // רייק אמיתי מרכזי: סכום הרייק של השחקנים ממשחקי-אדם בלבד (gameLog; בוטים אינם
                 // נרשמים שם), *בלי* בעל-הקלאב — הוא חשוף לרייק שלו דרך השורה שלו, אך אינו נכלל
                 // בסיכום המרכזי. (בעבר חושב מ-agentLog שכלל גם בוטים → ניפוח ל-~16k.)
@@ -7696,20 +7710,24 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 setExporting(true);
                 try {
                     const s = await window.fb.getDocs(window.fb.collection(window.fb.db, "gameLog"));
-                    let all = s.docs.map(d => d.data()).filter(isGameResultLog);
-                    if (expFrom) all = all.filter(l => l.at >= new Date(expFrom).getTime());
-                    if (expTo) all = all.filter(l => l.at <= new Date(expTo).getTime() + 24 * 3600 * 1000);
+                    const all = s.docs.map(d => d.data()).filter(l => l.clubId === CLUB_ID && isGameResultLog(l) && inReportDates(l.at, expFrom, expTo));
                     all.sort((a, b) => (a.at || 0) - (b.at || 0));
                     const rows = [['תאריך', 'שעה', 'שחקן', 'משחק', 'רווח/הפסד']];
                     all.forEach(l => {
                         const d = new Date(l.at);
-                        rows.push([d.toLocaleDateString('he-IL'), d.toLocaleTimeString('he-IL'), l.username || l.uid, GAME_LABEL(l.game), l.profit]);
+                        rows.push([d.toLocaleDateString('he-IL',{timeZone:'Asia/Jerusalem'}), d.toLocaleTimeString('he-IL',{timeZone:'Asia/Jerusalem'}), l.username || l.uid, GAME_LABEL(l.game), l.profit]);
                     });
                     rows.push([]);
                     rows.push(['סיכום לפי שחקן', '', '', '', '']);
-                    const byUser = {};
-                    all.forEach(l => { const k = l.username || l.uid; if (!byUser[k]) byUser[k] = { count: 0, profit: 0 }; byUser[k].count++; byUser[k].profit = round2(byUser[k].profit + (l.profit || 0)); });
-                    Object.entries(byUser).forEach(([name, t]) => rows.push(['', '', name, t.count + ' משחקים', t.profit]));
+                    const byUser = new Map();
+                    all.forEach(l => {
+                        const key = l.uid || l.username;
+                        const row = byUser.get(key) || {name:l.username || l.uid, count:0, profit:0};
+                        if (!isRamiShare(l)) row.count++;
+                        row.profit = round2(row.profit + (Number(l.profit) || 0));
+                        byUser.set(key,row);
+                    });
+                    for (const row of byUser.values()) rows.push(['', '', row.name, row.count + ' משחקים', row.profit]);
                     downloadCSV(rows, `club-report-${new Date().toISOString().slice(0,10)}.csv`);
                     showToast(`יוצאו ${all.length} רשומות`, "success");
                 } catch(e) { showToast("שגיאה בייצוא", "error"); }
