@@ -78,12 +78,14 @@ const root=ReactDOM.createRoot(w.document.getElementById('root'));
     let setting=80;
     w.fb.httpsCallable = () => async request => {
         if (request.action === 'setTarget') setting=request.target;
-        return {data:{target:setting, played:10,wins:8}};
+        return {data:{target:setting, played:10,wins:8,groups:[{count:1,played:3,wins:2},{count:2,played:0,wins:0},{count:3,played:10,wins:8}]}};
     };
     await React.act(async()=>root.render(React.createElement(w.AuthTest.OwnerBotTarget)));
     const targetInput=w.document.querySelector('input[type=number]');
     assert.equal(targetInput.value,'80');
     assert.ok(w.document.querySelector('form').textContent.includes('8 ניצחונות מתוך 10'));
+    assert.ok(w.document.querySelector('form').textContent.includes('בוט אחד מול שחקן · 67% (2 ניצחונות מתוך 3)'));
+    assert.ok(w.document.querySelector('form').textContent.includes('שני בוטים מול שחקן · עדיין אין משחקים שהוכרעו'));
     async function adjust(value) {
         await React.act(async()=>{
             Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set.call(targetInput,String(value));
