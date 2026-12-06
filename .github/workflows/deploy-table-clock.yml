@@ -16,6 +16,8 @@ on:
       - 'functions/clubTerms.js'
       - 'functions/clubPolicyWiring.patch'
       - 'functions/entryRake.js'
+      - 'functions/moneyWiring.patch'
+      - 'tests/money-flow.integration.cjs'
       - 'functions/ramiFresh.js'
       - 'functions/ramiFreshWiring.patch'
       - 'functions/entryRakeWiring.patch'
@@ -50,8 +52,12 @@ jobs:
           git apply functions/botPaceWiring.patch
           git apply functions/ramiCompositionWiring.patch
           git apply functions/ramiFreshWiring.patch
+          git apply functions/moneyWiring.patch
           git apply tests/bot-turn-range.patch
           node --test tests/paced-turns.integration.cjs
+          git apply functions/tableClockWiring.patch
+          node --test tests/money-flow.integration.cjs
+          git apply -R functions/tableClockWiring.patch
       - name: Deploy tile voting and automatic seating
         if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
         env:
@@ -87,6 +93,13 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiFreshSrv,functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick,functions:rkRamiRematch,functions:ramiNewRound,functions:ramiSit,functions:ramiAddBot,functions:rkSetTileAutoFill --project rummikube-5c138 --non-interactive
+      - name: Deploy prospective chip accounting checks
+        if: ${{ contains(github.event.head_commit.message, '[money checks]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          npx --yes firebase-tools deploy --only functions:ramiSettle,functions:ramiGoOutSrv,functions:ramiBotStepSrv,functions:ramiForceMoveSrv,functions:ramiLeave,functions:botTick --project rummikube-5c138 --non-interactive
+          npx --yes firebase-tools deploy --only functions:rummySettle,functions:rummyKick,functions:rummyLeave,functions:tourTick,functions:walletAdjust,functions:claimWeeklyScratch --project rummikube-5c138 --non-interactive
       - name: Deploy whole-turn deadlines
         if: ${{ contains(github.event.head_commit.message, '[turn deadline]') }}
         env:

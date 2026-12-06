@@ -3,9 +3,25 @@
 const cents = n => Math.max(0, Math.round((Number(n) || 0) * 100));
 const journal = db => db.collection('admin/entryRake/hands');
 
+function percent(value, fallback) {
+  const rate = Number(value ?? fallback);
+  return Math.max(0, Math.min(100, Number.isFinite(rate) ? rate : fallback));
+}
+
+function checkSettlement(fees, results, agentCuts) {
+  const units = n => {
+    const amount = Math.round(n * 100);
+    if (!Number.isSafeInteger(amount) || amount / 100 !== n) throw Error('Invalid chip amount');
+    return amount;
+  };
+  const sum = values => Object.values(values).reduce((total, n) => total + units(n), 0);
+  if (sum(results) + units(fees.total) !== 0 || sum(fees.perSeat) !== units(fees.total) ||
+      units(fees.human) + units(fees.bots) !== units(fees.total) || sum(agentCuts) > units(fees.human))
+    throw Error('Unbalanced Rami settlement');
+}
+
 function calculate(table, club, seats, funded) {
-  const configured = Number(table.rakePct ?? club.rakePct ?? 10);
-  const rate = Math.max(0, Math.min(100, Number.isFinite(configured) ? configured : 10));
+  const rate = percent(table.rakePct ?? club.rakePct, 10);
   const base = cents(table.minBuyIn);
   const multiplier = require('./ramiFresh').units(table.freshMult);
   const entry = base * multiplier;
@@ -20,7 +36,8 @@ function calculate(table, club, seats, funded) {
   return {perSeat, human:human / 100, bots:bots / 100, total:(human + bots) / 100};
 }
 
-function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHand, agentCuts, table = {}) {
+function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHand, agentCuts, table = {}, seatResults) {
+  if (seatResults) checkSettlement(fees, seatResults, agentCuts);
   const at = Date.now();
   const entries = {};
   for (const [uid, result] of Object.entries(results)) {
@@ -31,7 +48,7 @@ function record(db, tx, tableId, clubId, seats, fees, results, winnerName, winHa
   if (Object.keys(entries).length) tx.set(journal(db).doc(), {at, tableId, clubId, entries,
     base: Number(table.minBuyIn) || 0, units: require('./ramiFresh').units(table.freshMult),
     freshRequestIds:table.freshRequestIds || [], total:fees.total, human:fees.human, bots:fees.bots,
-    perSeat:fees.perSeat, results});
+    perSeat:fees.perSeat, results:seatResults || results});
   if (fees.human > 0) tx.set(db.collection('agentLog').doc(), {at, clubId, agentUid:'club', kind:'club', amount:fees.human});
   for (const [agentUid,amount] of Object.entries(agentCuts)) tx.set(db.collection('agentLog').doc(), {at, clubId, agentUid, amount});
 }
@@ -65,7 +82,7 @@ function reportHandler(db, HttpsError, isOwner) {
     return {byUid:Object.fromEntries([...totals].map(([uid,n])=>[uid,n/100])), incomplete:[...incomplete]};
   };
 }
-module.exports = {calculate, record, reportHandler};
+module.exports = {percent, calculate, record, reportHandler};
 
 // Surrender distributes only the departing seat's loss. Remaining entries are
 // charged when their hand ends. The final survivor is settled at the same time.
@@ -116,11 +133,11 @@ async function surrender({db, tx, tRef, t, uid, club, memRef, mem, newP, bank, f
   for (const [u,cut] of Object.entries(agentCuts)) tx.update(db.doc('memberships/'+u+'_'+clubId),{balance:increment(cut),agentProfits:increment(cut)});
   const upd = {bank,players:newP};
   if (last) Object.assign(upd,{phase:'showdown',currentTurn:null,turnPhase:null,winner:winnerUid,
-    lastResults:{winnerName:newP[winnerUid].username||'',totalPot:lost/100,winnerProfit:deltas[winnerUid],
+    lastResults:{winnerName:newP[winnerUid].username||'',totalPot:lost/100,winnerProfit:deltas[winnerUid],rake:fees.total,
       details:{[uid]:{username:mem.username||'',pay:lost/100}},endedAt:Date.now()}});
   else if (t.currentTurn===uid) Object.assign(upd,{currentTurn:[...remaining].sort()[0],turnPhase:'draw',drawnThisTurn:false,turnStartedAt:Date.now()});
   tx.update(tRef,upd);
-  record(db,tx,tRef.id,clubId,t.players,fees,results,last?newP[winnerUid].username||'':'',[],agentCuts,t);
+  record(db,tx,tRef.id,clubId,t.players,fees,results,last?newP[winnerUid].username||'':'',[],agentCuts,t,{...deltas,[uid]:-lost/100});
   return {surrender:true,entryJournal:true,clubId,myStack:lost/100};
 }
 module.exports.surrender = surrender;

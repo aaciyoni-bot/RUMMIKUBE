@@ -1,0 +1,213 @@
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -122,5 +122,5 @@
+   const amount = round2(request.data && request.data.amount);
+   if (!clubId || !targetUid) throw new HttpsError("invalid-argument", "חסרים פרטים");
+-  if (!(amount >= 0.01)) throw new HttpsError("invalid-argument", "סכום לא תקין");
++  if (!Number.isSafeInteger(Math.round(amount * 100)) || !(amount >= 0.01)) throw new HttpsError("invalid-argument", "סכום לא תקין");
+   if (dir !== "in" && dir !== "out") throw new HttpsError("invalid-argument", "כיוון לא תקין");
+   if (targetUid === uid) throw new HttpsError("invalid-argument", "לא ניתן להפקיד/למשוך לעצמך");
+@@ -140,13 +140,10 @@
+     tx.update(ownerRef, {balance: round2(ownerBal + (deposit ? -amount : amount))});
+     tx.update(targetRef, {balance: round2(targetBal + (deposit ? amount : -amount))});
++    tx.set(db.collection("gameLog").doc(), {
++      uid: targetUid, username: targetSnap.data().username || "", game: "cashier", clubId,
++      profit: deposit ? amount : -amount, rake: 0, tableId: "", by: uid, at: Date.now(),
++    });
+     return {targetName: targetSnap.data().username || "", newTargetBal: round2(targetBal + (deposit ? amount : -amount))};
+   });
+-  // תיעוד ליומן (מחוץ לטרנזקציה - לא קריטי לאטומיות)
+-  try {
+-    await db.collection("gameLog").add({
+-      uid: targetUid, username: result.targetName, game: "cashier", clubId,
+-      profit: dir === "in" ? amount : -amount, rake: 0, tableId: "", by: uid, at: Date.now(),
+-    });
+-  } catch (e) { /* לוג בלבד */ }
+   return {ok: true, ...result};
+ });
+@@ -348,5 +345,5 @@
+     const club = clubSnap.exists ? clubSnap.data() : {};
+     const ownerUid = club.ownerUid || "";
+-    const rakeFrac = (Number(club.rakePct) || DEFAULT_RAKE_PCT) / 100;
++    const rakeFrac = entryRake.percent(club.rakePct, DEFAULT_RAKE_PCT) / 100;
+     const players = JSON.parse(JSON.stringify(t.players));
+     // קריאת חברויות של כל השחקנים האמיתיים (לסטטיסטיקה + שיוך-סוכן)
+@@ -399,5 +396,5 @@
+     // נתחי סוכן: מתוך הרייק, חלק שווה לכל שחקן אמיתי, לפי אחוז הסוכן שלו
+     const realPlayers = Object.keys(players).filter((u) => !players[u].isBot);
+-    const cutShare = realPlayers.length ? rake / realPlayers.length : 0;
++    const shares = conserveSplit(rake, realPlayers, {}).per;
+     const agentCuts = {}; let totalCuts = 0;
+     for (const u of realPlayers) {
+@@ -405,5 +402,5 @@
+       if (d && d.agentUid && d.agentUid !== u) {
+         const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0));
+-        const cut = round2(cutShare * pct / 100);
++        const cut = round2(shares[u] * pct / 100);
+         if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); }
+       }
+@@ -438,5 +435,5 @@
+     for (const [aUid, amt] of Object.entries(agentCuts)) {
+       const ad = agentData[aUid];
+-      if (ad) tx.update(agentRefs[aUid], {balance: round2((Number(ad.balance) || 0) + amt), agentProfits: round2((Number(ad.agentProfits) || 0) + amt)});
++      if (ad) tx.update(agentRefs[aUid], {balance: require("firebase-admin/firestore").FieldValue.increment(amt), agentProfits: round2((Number(ad.agentProfits) || 0) + amt)});
+     }
+     return {rake, winnerProfit, totalCuts, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId};
+@@ -459,10 +456,12 @@
+ // חלוקה שווה עם שמירת אגורות: השארית לאחרון. מחזיר {perUid, botDelta}
+ function conserveSplit(amount, uids, isBotMap) {
+-  const share = round2(amount / uids.length);
+-  let left = amount; let botDelta = 0; const per = {};
++  const units = Math.round(amount * 100);
++  const base = uids.length ? Math.trunc(units / uids.length) : 0;
++  const remainder = units - base * uids.length;
++  let botDelta = 0; const per = {};
+   uids.forEach((u, i) => {
+-    const amt = (i === uids.length - 1) ? round2(left) : share;
+-    per[u] = amt; if (isBotMap[u]) botDelta = round2(botDelta + amt);
+-    left = round2(left - amt);
++    const extra = i >= uids.length - Math.abs(remainder) ? Math.sign(remainder) : 0;
++    per[u] = (base + extra) / 100;
++    if (isBotMap[u]) botDelta = round2(botDelta + per[u]);
+   });
+   return {per, botDelta};
+@@ -500,5 +499,5 @@
+     const club = clubSnap.exists ? clubSnap.data() : {};
+     const ownerUid = club.ownerUid || "";
+-    const rakeFrac = (Number(club.rakePct) || DEFAULT_RAKE_PCT) / 100;
++    const rakeFrac = entryRake.percent(club.rakePct, DEFAULT_RAKE_PCT) / 100;
+     const kickedMemRef = db.doc(`memberships/${kickUid}_${clubId}`);
+     const kickedMem = (await tx.get(kickedMemRef)).data();
+@@ -583,5 +582,5 @@
+     const club = clubSnap.exists ? clubSnap.data() : {};
+     const ownerUid = club.ownerUid || "";
+-    const rakeFrac = (Number(club.rakePct) || DEFAULT_RAKE_PCT) / 100;
++    const rakeFrac = entryRake.percent(club.rakePct, DEFAULT_RAKE_PCT) / 100;
+     const bankRef = db.doc(`memberships/bot_bank_${clubId}`);
+     const bankSnap = await tx.get(bankRef);
+@@ -1666,5 +1665,5 @@
+     const club = clubSnap.exists ? clubSnap.data() : {};
+     const ownerUid = club.ownerUid || "";
+-    const rakeFrac = rakeMode === "pct" ? ((t.rakePct != null ? Number(t.rakePct) : (Number(club.rakePct) || DEFAULT_RAKE_PCT)) / 100) : 0;
++    const rakeFrac = rakeMode === "pct" ? (entryRake.percent(t.rakePct ?? club.rakePct, DEFAULT_RAKE_PCT) / 100) : 0;
+     const players = JSON.parse(JSON.stringify(t.players));
+     const memRefs = {}; const memData = {};
+@@ -1699,9 +1698,9 @@
+     if (players[winnerUid].isBot) botDelta = round2(botDelta + winnerProfit);
+     const realPlayers = Object.keys(players).filter((u) => !players[u].isBot);
+-    const cutShare = realPlayers.length ? rake / realPlayers.length : 0;
++    const shares = conserveSplit(rake, realPlayers, {}).per;
+     const agentCuts = {}; let totalCuts = 0;
+     for (const u of realPlayers) {
+       const d = memData[u];
+-      if (d && d.agentUid && d.agentUid !== u) { const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0)); const cut = round2((fees ? fees.perSeat[u] : cutShare) * pct / 100); if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); } }
++      if (d && d.agentUid && d.agentUid !== u) { const pct = Math.min(100, Math.max(0, Number(d.agentPct) || 0)); const cut = round2((fees ? fees.perSeat[u] : shares[u]) * pct / 100); if (cut > 0 && agentData[d.agentUid]) { agentCuts[d.agentUid] = round2((agentCuts[d.agentUid] || 0) + cut); totalCuts = round2(totalCuts + cut); } }
+     }
+     const difficulty = require("./ramiDifficulty");
+@@ -1748,5 +1747,5 @@
+       const results = Object.fromEntries(Object.entries(details).map(([u,d])=>[u,-d.pay]));
+       if (!players[winnerUid].isBot) results[winnerUid] = winnerProfit;
+-      entryRake.record(db, tx, tRef.id, clubId, players, fees, results, players[winnerUid].username || "", (players[winnerUid].cards || []).filter(Boolean), agentCuts, t);
++      entryRake.record(db, tx, tRef.id, clubId, players, fees, results, players[winnerUid].username || "", (players[winnerUid].cards || []).filter(Boolean), agentCuts, t, {...results, [winnerUid]:winnerProfit});
+     }
+     return {entryJournal:paidEntry, rake, winnerProfit, details, agentCuts, winnerName: players[winnerUid].username, winnerIsBot: !!players[winnerUid].isBot, clubId, winHand: (players[winnerUid].cards || []).filter(Boolean)};
+@@ -2348,5 +2347,5 @@
+     }
+     const ownerUid = club.ownerUid || "";
+-    const rakeFrac = t.rakeMode === "flat" ? 0 : ((t.rakePct != null ? Number(t.rakePct) : (Number(club.rakePct) || DEFAULT_RAKE_PCT)) / 100);
++    const rakeFrac = t.rakeMode === "flat" ? 0 : (entryRake.percent(t.rakePct ?? club.rakePct, DEFAULT_RAKE_PCT) / 100);
+     const bankRef = db.doc(`memberships/bot_bank_${clubId}`);
+     const bankSnap = await tx.get(bankRef);
+@@ -2384,5 +2383,4 @@
+ // פרס; העודף לאלוף (אם אנושי) אחרת לבעלים. אידמפוטנטי (תובע 'done').
+ async function ramiPayoutSrv(tournamentId, championUid) {
+-  const logs = [];
+   const done = await db.runTransaction(async (tx) => {
+     const tRef = db.doc(`tournaments/${tournamentId}`);
+@@ -2404,8 +2402,11 @@
+     const clubSnap = await tx.get(db.doc(`clubs/${clubId}`));
+     const ownerUid = clubSnap.exists ? (clubSnap.data().ownerUid || "") : "";
++    if (!Number.isFinite(net) || net < 0 || !Number.isFinite(rake) || rake < 0 ||
++        scheme.some(p => !Number.isFinite(p) || p < 0) || scheme.reduce((sum, p) => sum + p, 0) > 1 + 1e-10)
++      throw Error("Invalid tournament payout amounts");
+     const results = []; const credits = {}; const netLog = {}; let paidOut = 0;
+     for (let i = 0; i < ranked.length; i++) {
+       const p = ranked[i];
+-      const prize = i < scheme.length ? round2(Math.floor(net * scheme[i] * 100) / 100) : 0;
++      const prize = !p.isBot && i < scheme.length ? Math.floor(Math.round(net * 100) * scheme[i] + 1e-9) / 100 : 0;
+       results.push({name: p.name, rank: p.rank, prize, bounties: p.bounties || 0});
+       if (prize > 0 && !p.isBot) { credits[p.uid] = round2((credits[p.uid] || 0) + prize); paidOut = round2(paidOut + prize); }
+@@ -2418,12 +2419,16 @@
+     }
+     if (rake > 0 && ownerUid) { credits[ownerUid] = round2((credits[ownerUid] || 0) + rake); netLog[ownerUid] = round2((netLog[ownerUid] || 0) + rake); }
++    if (Math.round(Object.values(credits).reduce((sum, n) => sum + n, 0) * 100) !== Math.round((net + rake) * 100))
++      throw Error("Tournament pot has an unallocated balance");
+     const targets = Object.keys(credits); const snaps = {};
+     for (const u of targets) snaps[u] = await tx.get(db.doc(`memberships/${u}_${clubId}`));
+-    for (const u of targets) { const sn = snaps[u]; if (sn && sn.exists) tx.update(sn.ref, {balance: round2((Number(sn.data().balance) || 0) + credits[u])}); }
+-    for (const u of Object.keys(netLog)) { const p = pl[u] || {}; logs.push({uid: u, username: p.name || "", clubId, profit: round2(netLog[u])}); }
++    for (const u of targets) { const sn = snaps[u]; if (!sn.exists) throw Error("Missing payout account"); tx.update(sn.ref, {balance: round2((Number(sn.data().balance) || 0) + credits[u])}); }
++    for (const [uid, profit] of Object.entries(netLog)) {
++      tx.set(db.collection("gameLog").doc(), {uid, username: pl[uid]?.name || "", clubId, game: "tournament",
++        profit, rake: 0, tableId: "tournament:" + tournamentId, at: Date.now()});
++    }
+     tx.update(tRef, {status: "done", players: pl, results, finishedAt: Date.now()});
+     return true;
+   });
+-  if (done) { for (const l of logs) { try { await db.collection("gameLog").add({uid: l.uid, username: l.username, game: "tournament", clubId: l.clubId, profit: l.profit, rake: 0, tableId: "tournament:" + tournamentId, at: Date.now()}); } catch (e) { /* לוג */ } } }
+   return done;
+ }
+@@ -2498,7 +2503,10 @@
+       if (fresh.length && fresh.every((tb) => tb.tournament && tb.tournament.finished)) {
+         const winners = fresh.map((tb) => tb.tournament.tableWinner).filter(Boolean);
+-        for (const tb of fresh) { try { await db.doc(`tables/${tb.docId}`).delete(); } catch (e) { /* */ } }
+-        if (winners.length <= 1) { await ramiPayoutSrv(tor.id, winners[0] || null); }
+-        else {
++        if (winners.length <= 1) {
++          if (await ramiPayoutSrv(tor.id, winners[0] || null)) {
++          for (const tb of fresh) { try { await db.doc(`tables/${tb.docId}`).delete(); } catch (e) { /* */ } }
++          }
++        } else {
++          for (const tb of fresh) { try { await db.doc(`tables/${tb.docId}`).delete(); } catch (e) { /* */ } }
+           const nr = (Number(tor.round) || 1) + 1;
+           await d.ref.update({round: nr});
+@@ -2513,13 +2521,20 @@
+ 
+ // תחילת המחזור השבועי (יום שני 00:01 שעון ישראל) - זהה ללקוח
+-function cycleStartIL() {
+-  const now = new Date();
+-  const il = new Date(now.toLocaleString("en-US", {timeZone: "Asia/Jerusalem"}));
+-  const back = (il.getDay() + 6) % 7;
+-  const monday = new Date(il);
+-  monday.setDate(il.getDate() - back);
+-  monday.setHours(0, 1, 0, 0);
+-  return Math.round((monday.getTime() + (now.getTime() - il.getTime())) / 60000) * 60000;
+-}
++function cycleStartIL(weeksBack, now = new Date()) {
++  const formatter = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
++  const wallTime = epoch => {
++    const parts = Object.fromEntries(formatter.formatToParts(new Date(epoch)).filter(p=>p.type!=='literal').map(p=>[p.type,Number(p.value)]));
++    return Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second);
++  };
++  const wall = wallTime(now.getTime());
++  const date = new Date(wall), daysBack = (date.getUTCDay()+6)%7;
++  let target = Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()-daysBack,0,1);
++  if (wall < target) target -= 7*86400000;
++  target -= (Number(weeksBack)||0)*7*86400000;
++  let epoch = target;
++  for(let i=0;i<3;i++) epoch = target - (wallTime(epoch)-epoch);
++  return epoch;
++}
++
+ 
+ exports.spinDailyBonus = onCall(async (request) => {
+@@ -2622,5 +2637,8 @@
+     const cycleKey = String(cycleStartIL());
+     let sc = club.scratch || {};
+-    if (sc.key !== cycleKey) sc = {key: cycleKey, won400: false, won200: false};
++    if (sc.key !== cycleKey) {
++      const overlaps = Math.abs(Number(sc.key) - Number(cycleKey)) <= 3600000;
++      sc = {key: cycleKey, won400: overlaps && !!sc.won400, won200: overlaps && !!sc.won200};
++    }
+ 
+     const r = Math.random() * 1000;

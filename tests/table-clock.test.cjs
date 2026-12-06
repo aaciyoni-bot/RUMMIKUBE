@@ -166,7 +166,9 @@ test('worker settles a legal bot win once and refuses a stale turn or invalid in
   assert.ok(end > start, 'found complete settlement body');
   const core=source.slice(start,end).replace('tx.update(tRef, {players, bank, phase:', 'tx.update(tRef, {players, bank, board:t.board, phase:');
   const settleRummyTx=vm.runInNewContext('(async (tx,tRef,t,winnerUid)=>{'+core+'})',{
-    db,Date,round2:n=>Math.round(n*100)/100,rackPenalty:hand=>hand.reduce((sum,t)=>sum+t.val,0),DEFAULT_RAKE_PCT:6,
+    db,Date,entryRake:require('../functions/entryRake'),
+    conserveSplit:vm.runInNewContext('('+source.slice(source.indexOf('function conserveSplit('),source.indexOf('\n}',source.indexOf('function conserveSplit('))+2)+')',{round2:n=>Math.round(n*100)/100}),
+    round2:n=>Math.round(n*100)/100,rackPenalty:hand=>hand.reduce((sum,t)=>sum+t.val,0),DEFAULT_RAKE_PCT:6,
   });
   const {advanceClockTable:advance}=createTableClock({
     db,validateGroup,groupPointsSrv:options.groupPoints,RUMMY_FIRST_MELD_MIN:30,
