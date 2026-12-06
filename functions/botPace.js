@@ -13,7 +13,7 @@
   function due(table, kind = action(table)) {
     const start = Number(table.turnStartedAt) || 0;
     const key = [table.currentTurn, start, table.type].join('|');
-    const duration = 4000 + Math.round(5000 * fraction(key));
+    const duration = 9000 + Math.round(2000 * fraction(key));
     const draw = kind === 'draw' || kind === 'forced-draw';
     return start + (draw ? Math.round(duration * (0.36 + 0.16 * fraction(key + '|draw'))) : duration);
   }
