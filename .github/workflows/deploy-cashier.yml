@@ -1,0 +1,29 @@
+name: Deploy club cashier
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cashier/**'
+      - 'firebase.cashier.json'
+      - '.github/workflows/deploy-cashier.yml'
+permissions:
+  contents: read
+concurrency: rummikube-cashier-release
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/cashier-transfer.test.cjs
+      - name: Install pinned function dependencies
+        run: |
+          cp functions/package.json functions/package-lock.json cashier/
+          npm ci --prefix cashier
+      - name: Deploy cashier only
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --config firebase.cashier.json --only functions:cashier:rkCashierTransfer --project rummikube-5c138 --non-interactive

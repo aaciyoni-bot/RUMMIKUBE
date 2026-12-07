@@ -9,6 +9,7 @@ global.document = w.document;
 Object.defineProperty(global, 'navigator', {value:w.navigator, configurable:true});
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const React = w.React = require('react');
+const {Simulate} = require('react-dom/test-utils');
 const h = React.createElement;
 w.ReactDOM = {...require('react-dom'), ...require('react-dom/client')};
 w.matchMedia = () => ({matches:false, addEventListener(){}, removeEventListener(){}});
@@ -161,7 +162,18 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         ? (next({docs:[{id:'treasury_main',data:()=>({uid:'treasury',balance:600,status:'approved',username:'קופה'})},{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
         : originalSnapshot(key,next,...rest);
     const originalCallable=w.fb.httpsCallable;
-    w.fb.httpsCallable=(functions,name)=>name==='rkClubOffice'?async args=>{if(args.op==='report')return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};calls.push({...args});return {data:{ok:true}};}:originalCallable(functions,name);
+    w.fb.httpsCallable=(functions,name)=>{
+        if(name==='rkClubOffice') return async args=>{
+            assert.equal(args.op,'report');
+            return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};
+        };
+        if(name==='rkCashierTransfer') return async args=>{
+            assert.equal(args.op,'transfer');
+            calls.push({...args});
+            return {data:{ok:true}};
+        };
+        return originalCallable(functions,name);
+    };
     const manage=user=>h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'treasury'},showToast:msg=>toasts.push(msg)});
     // The owner sees the ledger's recorded rake beside every member in the cashier.
     w.fb.auth.currentUser={uid:'treasury'};
@@ -176,6 +188,16 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.ok(rakeRow());
     assert.match(rakeRow().textContent,/רייק מדווח במחזור32\.50/);
     assert.match(w.document.querySelector('[data-player-id="p1"] .cashier-wallet').textContent,/25\.00/);
+    const pickPlayer=w.document.querySelector('[aria-label="בחר Rina"]');
+    await click(pickPlayer);
+    await click(btn('טעינת צ׳יפים'));
+    const sumField=w.document.querySelector('dialog input[type="number"]');
+    await React.act(()=>Simulate.change(sumField,{target:{value:'500'}}));
+    await React.act(()=>Simulate.submit(w.document.querySelector('dialog form')));
+    assert.equal(calls.length,1);assert.equal(calls[0].targetUid,'p1');assert.equal(calls[0].amount,500);
+    assert.match(calls[0].requestId,/^cash-/);
+    await click(btn('סיום'));
+    calls.length=0;
     // Managers and players must not see this new field, even if a report supplies it.
     await render(null);
     w.fb.auth.currentUser={uid:'me'};

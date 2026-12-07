@@ -45,7 +45,7 @@
         if(alive)setHistory(records.sort((a,b)=>b.at-a.at));
       })().catch(()=>{if(alive)setHistoryError('טעינת ההעברות נכשלה. נסה שוב.');});return()=>{alive=false;};
     },[tab,historyVersion,canTransfer,clubId]);
-    const open=direction=>{if(lock.current||queue.current||!canTransfer||loading||!picked.length)return;setNotice(null);setDraft({direction,entries:picked.map(m=>({uid:m.uid,name:label(m),amount:''})),same:''});};
+    const open=direction=>{if(lock.current||queue.current||!canTransfer||loading||!picked.length)return;setNotice(null);setDraft({direction,entries:picked.map(m=>({uid:m.uid,name:label(m)+(m.playerId?' · '+m.playerId:''),amount:''})),same:''});};
     const entries=draft?.entries||[],claim=draft?.direction==='claim';
     const amounts=entries.map(e=>{const m=people.find(p=>p.uid===e.uid),n=Number(e.amount);return{...e,member:m,value:n,valid:!!m&&e.amount.trim()!==''&&Number.isFinite(n)&&n>0&&n<=10000000&&Math.abs(round(n)-n)<1e-7&&(claim?n<=available(m):m.status==='approved')};});
     const total=round(amounts.reduce((s,e)=>s+(Number.isFinite(e.value)?e.value:0),0));
@@ -58,13 +58,13 @@
       lock.current=true;setBusy(true);setNotice(null);
       try{
         let q=queue.current;
-        if(!q){q={clubId,viewerId,direction:draft.direction,items:amounts.map(e=>({uid:e.uid,name:e.name,amount:claim?-e.value:e.value,requestId:root.crypto.randomUUID(),status:'ready'}))};persist(q);}
+        if(!q){q={clubId,viewerId,direction:draft.direction,items:amounts.map(e=>({uid:e.uid,name:e.name,amount:claim?-e.value:e.value,requestId:'cash-'+root.crypto.randomUUID(),status:'ready'}))};persist(q);}
         for(const item of q.items){
           if(item.status==='done')continue;
           // Persist the exact receipt before any network mutation. Retry never invents a new ID.
           item.status='sending';persist(q);
           try{await call('pkClubMember',{clubId,targetUid:item.uid,op:'cashier-transfer',amount:item.amount,requestId:item.requestId});item.status='done';persist(q);}
-          catch(err){item.status=definitive(err)?'rejected':'unknown';persist(q);setNotice({ok:false,text:definitive(err)?'ההעברה נדחתה. בדוק אילו שורות הושלמו ורענן לפני העברה נוספת.':'האישור נקטע. נסה שוב כדי לבדוק את הקבלות ולהמשיך מהשורה האחרונה.'});break;}
+          catch(err){item.status=definitive(err)?'rejected':'unknown';persist(q);setNotice({ok:false,text:definitive(err)?(err.message||'ההעברה נדחתה. בדוק את מצב השורות.'):'האישור נקטע. נסה שוב כדי לבדוק את הקבלות ולהמשיך מהשורה האחרונה.'});break;}
         }
         if(q.items.every(i=>i.status==='done')){setNotice({ok:true,text:(q.direction==='claim'?'משיכת צ׳יפים':'טעינת צ׳יפים')+' הושלמה עבור '+q.items.length+' חברים'+'.'});setHistoryVersion(n=>n+1);onRefresh?.();}
       }catch(err){setNotice({ok:false,text:'שמירת מצב ההעברה נכשלה. השאר את המסך פתוח ונסה שוב.'});}

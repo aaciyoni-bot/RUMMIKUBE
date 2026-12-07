@@ -1029,8 +1029,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 <link rel="stylesheet" href="/assets/css/club-cashier.css?v=246">
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
-<script src="/assets/js/club-report.js?v=240"></script>
-<script src="/assets/js/club-cashier.js?v=251"></script>
+<script src="/assets/js/club-report.js?v=262"></script>
+<script src="/assets/js/club-cashier.js?v=262"></script>
 <script src="/assets/js/bot-pace.js?v=258"></script>
 </head>
 <body class="bg-slate-950 h-full w-full rummy-theme">
@@ -1038,7 +1038,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v261';
+        window.__APP_VER = 'v262';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -5440,7 +5440,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
 
         function CashierDesk({members,user,manager,club,section,onSection,onMember,loading}){
             const [report,R]=useState(null),[version,V]=useState(0),[err,E]=useState('');
-            useEffect(()=>{let live=true;window.RackOffice.office({op:'report'}).then(r=>{if(live){R(r);E('');}}).catch(e=>{if(live)E(e.message);});return()=>{live=false;};},[user.uid,version]);
+            useEffect(()=>{let live=true;window.RackOffice.office({op:'report'}).then(r=>{if(live){R(r);E('');}}).catch(()=>{if(live)E('טעינת דוח ההתחשבנות נכשלה.');});return()=>{live=false;};},[user.uid,version]);
             const visible=members.filter(m=>!m.mergedInto&&(manager||m.uid===user.uid||m.agentUid===user.uid));
             const Cashier=window.ClubCashier.Cashier;
             const showRake=canSetAutoFill(user);
@@ -7801,22 +7801,37 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             };
             // פתיחת מודל הפקדה/משיכה במקום window.prompt - עם תצוגה חיה של שתי היתרות
             const treasuryBalance=Number(usersList.find(m=>m.uid===clubSettings?.ownerUid)?.balance||0);
-            const adjustBalance = (target, isDeposit) => {if (!transferInFlight.current) setBalBox({requestId:crypto.randomUUID(), mem: target, dir: isDeposit ? 'in' : 'out', amt: '' });};
+            function adjustBalance(target, isDeposit) {
+                if (transferInFlight.current) return;
+                const dir = isDeposit ? 'in' : 'out';
+                const key = 'rk-player-transfer:' + [CLUB_ID, user.uid, target.uid, dir].join(':');
+                try {
+                    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+                    setBalBox({key, mem:target, dir, requestId:saved?.requestId || 'cash-'+crypto.randomUUID(),
+                        amt:saved?.amt || '', pending:!!saved});
+                } catch { showToast('לא ניתן לשמור את פרטי ההעברה במכשיר', 'error'); }
+            }
             const applyBalance = async () => {
                 if (!balBox || transferInFlight.current || !canUseCashier) return;
-                const target = balBox.mem, isDeposit = balBox.dir === 'in';
-                // מעגלים את הסכום כבר עכשיו לאגורות שלמות - אחרת עיגול כל צד בנפרד
-                // אחרי החיסור יכול ליצור/להשמיד אגורה (הפקדת 0.005 = יש-מאין).
-                const amount = round2(parseFloat(balBox.amt));
-                if (!Number.isFinite(amount) || amount < 0.01) return;
+                const target = balBox.mem, isDeposit = balBox.dir === 'in', amount = Number(balBox.amt);
+                if (!Number.isFinite(amount) || amount < 0.01 || round2(amount) !== amount) return;
                 transferInFlight.current = true;
                 try {
-                    // הקופה מאומתת בשרת: רק צוות רשאי, הסכום מעוגל ומאומת, נרשם ליומן.
+                    sessionStorage.setItem(balBox.key, JSON.stringify({requestId:balBox.requestId, amt:balBox.amt}));
+                    setBalBox({...balBox, pending:true});
                     await window.RackOffice.office({op:'transfer',requestId:balBox.requestId,targetUid:target.uid,amount:isDeposit?amount:-amount});
+                    sessionStorage.removeItem(balBox.key);
                     setBalBox(null);
-                    showToast(isDeposit ? `הופקדו ${formatMoney(amount)} ל-${target.username}` : `נמשכו ${formatMoney(amount)} מ-${target.username}`, "success");
-                } catch (e) { showToast((e && e.message && !/internal|unavailable/i.test(e.message)) ? e.message : "שגיאה בפעולה", "error"); }
-                finally {transferInFlight.current=false;}
+                    showToast(isDeposit ? `הופקדו ${formatMoney(amount)} ל-${target.username}` : `נמשכו ${formatMoney(amount)} מ-${target.username}`, 'success');
+                } catch (error) {
+                    if (/^(?:functions\/)?(?:invalid-argument|failed-precondition|permission-denied|unauthenticated|not-found)$/.test(error.code || '')) {
+                        sessionStorage.removeItem(balBox.key);
+                        setBalBox({...balBox, pending:false, requestId:'cash-'+crypto.randomUUID()});
+                        showToast(error.message, 'error');
+                    } else {
+                        showToast('האישור לא התקבל. פתח את אותה העברה ובדוק את הקבלה.', 'error');
+                    }
+                } finally { transferInFlight.current=false; }
             };
 
             // חסימה/שחרור: חבר חסום לא עובר את מסך הכניסה, ונשאר גלוי כאן לשחרור
@@ -8288,7 +8303,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         const myAfter = round2(treasuryBalance + (dep ? -amt : amt));
                         const hisAfter = round2((balBox.mem.balance || 0) + (dep ? amt : -amt));
                         const shortfall = dep ? myAfter < 0 : hisAfter < (balBox.mem.bonusOpen||0);
-                        const bad = !Number.isFinite(amt) || amt < 0.01 || shortfall;
+                        const bad = !Number.isFinite(amt) || amt < 0.01 || amt > 10000000 || Number(balBox.amt) !== amt || (!balBox.pending && shortfall);
                         return (
                             <div className="fixed inset-0 z-[500] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl" onClick={()=>setBalBox(null)}>
                                 <div className="glass-panel rounded-3xl p-6 w-full max-w-sm animate-pop-in" onClick={e=>e.stopPropagation()}>
@@ -8301,23 +8316,23 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     </div>
                                     <div className="flex gap-2 mb-3">
                                         {[100, 500, 1000, 5000].map(v => (
-                                            <button key={v} onClick={()=>setBalBox({ ...balBox, amt: String(v) })} className={`flex-1 py-2 rounded-xl font-black text-sm border transition-colors ${Number(balBox.amt) === v ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white'}`} dir="ltr">{formatMoney(v)}</button>
+                                            <button key={v} disabled={balBox.pending} onClick={()=>setBalBox({ ...balBox, amt: String(v) })} className={`flex-1 py-2 rounded-xl font-black text-sm border transition-colors ${Number(balBox.amt) === v ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white'}`} dir="ltr">{formatMoney(v)}</button>
                                         ))}
                                     </div>
-                                    <input type="number" min="0" autoFocus value={balBox.amt} onChange={e=>setBalBox({ ...balBox, amt: e.target.value })} placeholder="סכום חופשי..." className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-white font-black outline-none focus:border-emerald-500/60 mb-4" dir="ltr" />
+                                    <input type="number" min="0" autoFocus disabled={balBox.pending} value={balBox.amt} onChange={e=>setBalBox({ ...balBox, amt: e.target.value })} placeholder="סכום חופשי..." className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-white font-black outline-none focus:border-emerald-500/60 mb-4" dir="ltr" />
                                     <div className="grid grid-cols-2 gap-2 mb-4 text-center">
                                         <div className="bg-slate-950/60 rounded-xl border border-white/5 p-2">
                                             <div className="text-[10px] text-slate-500 font-bold mb-0.5">יתרת הקופה</div>
                                             <div className={`font-black text-sm ${myAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(treasuryBalance)} ← {formatMoney(myAfter)}</div>
                                         </div>
                                         <div className="bg-slate-950/60 rounded-xl border border-white/5 p-2">
-                                            <div className="text-[10px] text-slate-500 font-bold mb-0.5">של {balBox.mem.username}</div>
+                                            <div className="text-[10px] text-slate-500 font-bold mb-0.5">של {balBox.mem.username} · {balBox.mem.playerId}</div>
                                             <div className={`font-black text-sm ${hisAfter < 0 ? 'text-rose-400' : 'text-white'}`} dir="ltr">{formatMoney(balBox.mem.balance || 0)} ← {formatMoney(hisAfter)}</div>
                                         </div>
                                     </div>
                                     {shortfall && <p role="status" className="mb-3 text-sm text-rose-400">{dep?'אין מספיק צ׳יפים בקופת המועדון לטעינה הזו.':'אין מספיק צ׳יפים ביתרת השחקן למשיכה הזו.'}</p>}
                                     <div className="flex gap-2">
-                                        <button disabled={bad} onClick={applyBalance} className={`flex-1 py-3 rounded-xl font-black text-white ${bad ? 'bg-slate-800 opacity-40' : dep ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-700 hover:bg-rose-600'}`}>{dep ? 'אשר טעינה' : 'משוך'} {amt > 0 ? formatMoney(amt) : ''}</button>
+                                        <button disabled={bad} onClick={applyBalance} className={`flex-1 py-3 rounded-xl font-black text-white ${bad ? 'bg-slate-800 opacity-40' : dep ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-700 hover:bg-rose-600'}`}>{balBox.pending ? 'בדיקת ההעברה' : dep ? 'אשר טעינה' : 'משוך'} {amt > 0 ? formatMoney(amt) : ''}</button>
                                         <button onClick={()=>setBalBox(null)} className="px-5 py-3 rounded-xl font-bold text-slate-300 bg-slate-800 border border-white/10">ביטול</button>
                                     </div>
                                 </div>

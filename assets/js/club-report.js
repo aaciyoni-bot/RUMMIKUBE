@@ -2,7 +2,10 @@
   const money = (n) => Number(n || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const signed = (n) => (n > 0 ? "+" : "") + money(n);
   const date = (t) => new Date(t).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" });
-  const office = async (data) => (await window.fb.httpsCallable(window.fb.functions, "rkClubOffice")(data)).data;
+  async function office(data) {
+    const service = ['transfer', 'history'].includes(data.op) ? 'rkCashierTransfer' : 'rkClubOffice';
+    return (await window.fb.httpsCallable(window.fb.functions, service)(data)).data;
+  }
   function Report({ standalone = false }) {
     const { useState, useEffect } = React;
     const [period, setPeriod] = useState(""), [data, setData] = useState(null), [error, setError] = useState(""), [refresh, setRefresh] = useState(0);
