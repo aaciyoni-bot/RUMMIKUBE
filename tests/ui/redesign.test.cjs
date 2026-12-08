@@ -154,9 +154,10 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(body().includes('מילוי שולחנות'),false);assert.equal(subscriptions.has('users:isBot'),false);
     // Both management sections must keep the game route and the selected club.
     await render(null);
-    const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25};
+    const player={uid:'p1',username:'Rina',clubId:'main',playerId:'P102',status:'approved',role:'player',agentUid:'me',balance:25,stats:{totalProfit:-800}};
     const manager={...me,role:'manager',balance:600};
     const calls=[],toasts=[];
+    let currentResult=0;
     const originalSnapshot=w.fb.onSnapshot;
     w.fb.onSnapshot=(key,next,...rest)=>key==='memberships:clubId'
         ? (next({docs:[{id:'treasury_main',data:()=>({uid:'treasury',balance:600,status:'approved',username:'קופה'})},{id:'p1_main',data:()=>({...player,uid:undefined})}]}),noop)
@@ -164,7 +165,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const originalCallable=w.fb.httpsCallable;
     w.fb.httpsCallable=(functions,name)=>{
         if(name==='rkCashierTransfer') return async args=>{
-            if(args.op==='report') return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};
+            if(args.op==='report') return {data:{number:2,level:'manager',rows:[{uid:'p1',rake:60,result:currentResult}]}};
             assert.equal(args.op,'transfer');
             calls.push({...args});
             return {data:{ok:true}};
@@ -211,6 +212,13 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     assert.equal(w.location.href,route);
     assert.equal(btn('שחקנים').getAttribute('aria-current'),'page');
     assert.match(w.document.querySelector('#bo-players').textContent,/Rina/);
+    const currentCard=()=>[...w.document.querySelectorAll('.club-player-card')].find(card=>card.textContent.includes('Rina')).textContent;
+    assert.match(currentCard(),/יתרה: 25\.00/);
+    assert.match(currentCard(),/תוצאת מחזור 2: 0\.00/);
+    assert.doesNotMatch(currentCard(),/800/);
+    currentResult=-12.5;
+    await React.act(async()=>w.dispatchEvent(new w.Event('focus')));
+    assert.match(currentCard(),/תוצאת מחזור 2: -12\.50/);
     assert.equal(w.document.querySelector('#bo-overview'),null);
     await click(btn('+ הטען צ׳יפים'));
     await click(btn('1,000.00'));

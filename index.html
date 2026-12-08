@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v266';
+        window.__APP_VER = 'v267';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -7629,6 +7629,35 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [section,setSection] = useState(initialSection);
             const [memberListState,setMemberListState] = useState('loading');
             const [usersList, setUsersList] = useState([]);
+            const [cycleResults,setCycleResults] = useState(null);
+            useEffect(() => {
+                setCycleResults(null);
+                if (section !== 'players') return;
+                let active = true, pending = false;
+                async function refresh() {
+                    if (pending || document.hidden) return;
+                    pending = true;
+                    try {
+                        const report = await window.RackOffice.office({op:'report'});
+                        const byUid = new Map(report.rows.map(row => [row.uid,row.result]));
+                        if (active) setCycleResults({number:report.number,byUid});
+                    } catch {
+                        if (active) setCycleResults({error:true});
+                    } finally {
+                        pending = false;
+                    }
+                }
+                refresh();
+                const timer = setInterval(refresh,60000);
+                window.addEventListener('focus',refresh);
+                document.addEventListener('visibilitychange',refresh);
+                return () => {
+                    active = false;
+                    clearInterval(timer);
+                    window.removeEventListener('focus',refresh);
+                    document.removeEventListener('visibilitychange',refresh);
+                };
+            },[section,user.uid,user.role,CLUB_ID]);
             const god = isGodUser(user),botAccess=canManageBots(user);
             const [botBusy,setBotBusy]=useState(false);
             const botLock=useRef(false);
@@ -8233,7 +8262,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             {players.length===0 && <p role="status" className="py-3 text-sm">{memberListState==='loading'?'טוען שחקנים…':memberListState==='error'?'טעינת רשימת השחקנים נכשלה.':search?'לא נמצאו שחקנים בחיפוש הזה.':'אין שחקנים להצגה.'}</p>}
                             <div className="club-player-grid">
                                 {players.map((u, pi) => {
-                                    const net=round2(u.stats?.totalProfit||0);
+                                    const net=cycleResults?.byUid?.get(u.uid);
                                     const consBal=round2(u.balance||0);
                                     return (
                                     <div key={u.id} className="club-player-card rk-rise bg-slate-900/70 rounded-2xl p-3 border border-white/5 hover:border-emerald-500/30 transition-colors" style={{ animationDelay: Math.min(pi, 12) * 35 + 'ms' }}>
@@ -8249,8 +8278,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                                 <div className="text-[10px] text-slate-500 truncate" dir="ltr">📱 {u.phone || u.playerId || ''}{u.agentUid ? ` · 🤝 ${agentName(u.agentUid)} ${u.agentPct || 0}%` : ''}</div>
                                             </div>
                                             <div className="text-left shrink-0">
-                                                <div className="text-emerald-300 font-black text-base leading-none" dir="ltr">{formatMoney(consBal)} נק׳</div>
-                                                <div className={`text-[10px] font-black leading-none mt-1 ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-500'}`} dir="rtl" title="תוצאת משחקים מאוחדת (רווח/הפסד)">תוצאה: {net > 0 ? 'הרוויח ' : net < 0 ? 'הפסיד ' : '±'}{formatMoney(Math.abs(net))} נק׳</div>
+                                                <div className="text-emerald-300 font-black text-base leading-none" dir="rtl">יתרה: <bdi dir="ltr">{formatMoney(consBal)}</bdi> נק׳</div>
+                                                <div className={`text-[10px] font-black leading-none mt-1 ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-500'}`} dir="rtl">תוצאת מחזור {cycleResults?.number}: {Number.isFinite(net) ? <><bdi dir="ltr">{net > 0 ? '+' : ''}{formatMoney(net)}</bdi> נק׳</> : cycleResults?.error ? 'טעינת הדוח נכשלה' : cycleResults ? '—' : 'טוען…'}</div>
                                             </div>
                                         </div>
                                         {/* שורה תחתונה: פעולות ברוחב מלא, בלי חפיפה */}
