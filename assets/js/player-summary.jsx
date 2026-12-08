@@ -51,6 +51,7 @@
         <label>מחזור <select value={range?.cycle|| (range?'dates':'current')} onChange={e=>{R(e.target.value==='current'?null:{cycle:Number(e.target.value)});F('');T('');}}>
           <option value="current">המחזור הפתוח</option>{range&&!range.cycle&&<option value="dates">טווח תאריכים</option>}
           {(data?.periods||[]).map(p=><option key={p.number} value={p.number}>מחזור {p.number} · {date(p.start)}–{date(p.end-1)}</option>)}</select></label>
+        {!range&&data?.number&&<button type="button" disabled={busy||!data.rows.length} onClick={closeCycle}>סגירת מחזור {data.number}</button>}
         <label>סוכן <select value={agent} onChange={e=>A(e.target.value)}><option value="*">כל השחקנים</option><option value="">ללא סוכן</option>{data?.agents.map(a=><option key={a.uid} value={a.uid}>{a.name}</option>)}</select></label>
         <form onSubmit={e=>{e.preventDefault();R({from,to});}}>
           <label>מתאריך <input type="date" required value={from} max={to||undefined} onChange={e=>F(e.target.value)}/></label>
@@ -67,7 +68,7 @@
           <tbody>{rows.map(r=><tr key={r.uid}><th scope="row">{r.name}</th>{[r.wins,r.losses,amount(r.won),amount(r.lost),amount(r.net),amount(r.rake)].map((v,i)=><td key={i}><bdi dir="ltr">{v}</bdi></td>)}</tr>)}</tbody>
           <tfoot><tr><th scope="row">סה״כ</th><td colSpan={4}></td><td><bdi dir="ltr">{amount(net)}</bdi></td><td><bdi dir="ltr">{amount(fee)}</bdi></td></tr></tfoot>
         </table></div></div>
-        {!range&&data.number&&<div className="rk-summary-tools"><button disabled={busy||!data.rows.length} onClick={closeCycle}>סגירת מחזור {data.number}</button></div>}
+
         {closeError&&<p role="alert">{closeError}</p>}
         {!rows.length&&<p role="status">אין תוצאות בטווח ובשיוך שנבחרו.</p>}
         {fee===null&&<p>— מציין שחסרה אסמכתה לרייק אישי בתקופה שנבחרה.</p>}</>}

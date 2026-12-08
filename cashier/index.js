@@ -18,4 +18,4 @@ initializeApp();
 const transfer = createCashier(getFirestore(), HttpsError);
 const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner);
 exports.rkCashierTransfer = onCall({maxInstances:5}, request =>
-  ['playerSummary','closePlayerCycle'].includes(request.data?.op) ? summary(request) : transfer(request));
+  ['playerSummary','closePlayerCycle','report'].includes(request.data?.op) ? summary(request) : transfer(request));

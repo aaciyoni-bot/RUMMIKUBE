@@ -1,5 +1,6 @@
 'use strict';
 
+const {officeRows,scopeReport}=require('./officeReport');
 const day = 86400000;
 const israel = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Jerusalem', year:'numeric', month:'2-digit', day:'2-digit'});
 function localDate(at) {
@@ -62,24 +63,35 @@ function buildSummary(members, logs, hands, corrections) {
 function createSummary(db,HttpsError,isOwner) {
   return async request=>{
     const auth=request.auth;
-    if (!auth?.uid || auth.token?.email_verified!==true || !isOwner(String(auth.token.email||'').trim().toLowerCase()))
-      throw new HttpsError('permission-denied','הסיכום זמין לבעלי המועדון');
+    const input=request.data||{}, office=input.op==='report';
+    const owner=!!(auth?.uid && auth.token?.email_verified===true && isOwner(String(auth.token.email||'').trim().toLowerCase()));
+    if (!owner && !(office && auth?.uid)) throw new HttpsError('permission-denied','אין הרשאה לדוח');
     const stamp=t=>t.seconds+'.'+t.nanoseconds;
-    const input=request.data||{};
     const stateRef=db.doc('admin/manualSettlement');
     const archive=stateRef.collection('cycles');
     const closing=input.op==='closePlayerCycle';
     if (closing && (!Number.isSafeInteger(input.number) || input.number<1 || input.from || input.to || input.cycle))
       throw new HttpsError('invalid-argument','אפשר לסגור רק את המחזור הנוכחי');
     const report=await db.runTransaction(async tx=>{
+      const member=office&&!owner?(await tx.get(db.doc('memberships/'+auth.uid+'_main'))).data():null;
+      if (office&&!owner && (!member||member.clubId!=='main'||member.status!=='approved'||member.mergedInto||member.isBot))
+        throw new HttpsError('permission-denied','הדוח זמין לחברים מאושרים');
       const state=await tx.get(stateRef);
       const number=state.get('number') || 1;
       const periods=(await tx.get(archive.orderBy('number','desc').select('number','start','end'))).docs.map(d=>d.data());
-      if (input.cycle!=null) {
-        if (!Number.isSafeInteger(input.cycle) || !periods.some(p=>p.number===input.cycle))
+      if (input.cycle!=null && input.cycle!=='') {
+        if (!Number.isSafeInteger(Number(input.cycle)) || !periods.some(p=>p.number===Number(input.cycle)))
           throw new HttpsError('not-found','המחזור לא נמצא');
         const ref=archive.doc(String(input.cycle));
-        const [meta,items]=await Promise.all([tx.get(ref),tx.get(ref.collection('players'))]);
+        const [meta,items]=await Promise.all([tx.get(ref),tx.get(ref.collection(office?'accounts':'players'))]);
+        if (office) {
+          let accounts=items.docs.map(d=>d.data());
+          if (!meta.get('hasAccounts')) {
+            const old=await tx.get(ref.collection('players'));
+            accounts=old.docs.map(d=>{const r=d.data();return {uid:r.uid,id:r.uid,name:r.name,agent:r.agent,role:'player',result:r.net/100,cash:r.net/100,rake:r.rake===null?null:r.rake/100};});
+          }
+          return {number:meta.get('number'),start:meta.get('start'),end:meta.get('end'),periods,...scopeReport(accounts,owner,member,auth.uid)};
+        }
         return {...meta.data(),rows:items.docs.map(d=>d.data()),periods};
       }
       if (closing && input.number!==number) {
@@ -102,7 +114,7 @@ function createSummary(db,HttpsError,isOwner) {
       // the game generated its timestamp before the owner pressed close.
       const during=q=>custom?q.where('at','>=',range.start).where('at','<',range.end):q.where('clubId','==','main');
       const [roster,logs,hands,adjust]=await Promise.all([
-        tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid')),
+        tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid','balance','mergedInto')),
         tx.get(during(db.collection('gameLog')).select('uid','game','profit','rake','entryJournal','clubId','at')),
         tx.get(during(db.collection('admin/entryRake/hands')).select('entries','clubId','at')),
         tx.get(db.collection('admin/rake-adjustments/receipts').select('uid','clubId'))
@@ -113,12 +125,20 @@ function createSummary(db,HttpsError,isOwner) {
       const receipts=main(hands).filter(included);
       const corrections=new Set(main(adjust).map(d=>d.get('uid')+'@'+stamp(d.createTime)));
       const summary=buildSummary(roster.docs.map(d=>d.data()),games.map(d=>({...d.data(),stamp:stamp(d.updateTime)})),receipts.map(d=>d.get('entries')),corrections);
+      let accounts;
+      if (office||closing) {
+        const [agentLog,tables]=await Promise.all([
+          tx.get(during(db.collection('agentLog')).select('at','clubId','agentUid','amount')),
+          tx.get(db.collection('tables').where('clubId','==','main').select('bank','tournamentId'))]);
+        accounts=officeRows(roster.docs.map(d=>d.data()),summary,games.map(d=>d.data()),main(agentLog).filter(included).map(d=>d.data()),tables.docs.map(d=>d.data()));
+      }
       if (!range.start) {
         const players=new Set(summary.rows.map(r=>r.uid));
         range.start=games.filter(d=>players.has(d.get('uid')) && ['rami','rummikub','rami-share'].includes(d.get('game')))
           .reduce((first,d)=>Math.min(first,d.get('at')||asOf),asOf);
       }
-      return {...range,asOf,number,periods,...summary,...(closing?{cutoff:state.readTime}:{})};
+      if (office) return {...range,asOf,number,periods,...scopeReport(accounts,owner,member,auth.uid)};
+      return {...range,asOf,number,periods,...summary,...(closing?{cutoff:state.readTime,accounts}:{})};
     },{readOnly:true});
     if (!closing || report.alreadyClosed) return report;
     return db.runTransaction(async tx=>{
@@ -130,9 +150,10 @@ function createSummary(db,HttpsError,isOwner) {
       const {cutoff,periods,...snapshot}=report;
       if (!snapshot.rows.length) throw new HttpsError('failed-precondition','אין משחקים לסגירה במחזור הזה');
       const ref=archive.doc(String(input.number));
-      const {rows,...meta}=snapshot;
-      tx.create(ref,{...meta,closedBy:auth.uid});
+      const {rows,accounts,...meta}=snapshot;
+      tx.create(ref,{...meta,hasAccounts:true,closedBy:auth.uid});
       for (const row of rows) tx.create(ref.collection('players').doc(row.uid),row);
+      for (const row of accounts) tx.create(ref.collection('accounts').doc(row.uid),row);
       tx.set(stateRef,{number:input.number+1,cutoff});
       return {closed:true,number:input.number};
     });

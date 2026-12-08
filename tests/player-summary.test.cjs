@@ -59,3 +59,17 @@ test('only explicit close archives a cycle; repeated close and late commits cann
   assert.equal(past.number,1);assert.equal(past.rows[0].losses,1);assert.equal(past.rows[0].rake,500);
   assert.equal(next.periods.length,1);
 });
+
+test('office fees match the manual summary, wallet movements are separate and rake is owner-only',()=>{
+  const {officeRows,scopeReport}=require('../cashier/officeReport');
+  const rows=officeRows([{uid:'p',agentUid:'a',balance:42.5},{uid:'q'},{uid:'a',role:'agent'}],
+    {rows:[{uid:'p',net:-5000,rake:500},{uid:'q',net:3000,rake:null}]},
+    [{uid:'p',game:'cashier',profit:500},{uid:'p',game:'adjust',profit:2}],
+    [{agentUid:'a',amount:1.5}],[{bank:{p:30}}]);
+  const p=rows.find(r=>r.uid==='p');
+  assert.deepEqual([p.result,p.rake,p.balance,p.onTables,p.deposits],[-48,5,42.5,30,500]);
+  assert.equal(rows.find(r=>r.uid==='q').rake,null);
+  assert.deepEqual(scopeReport(rows,false,{role:'agent'},'a').rows.map(r=>r.uid),['p','a']);
+  assert.deepEqual(scopeReport(rows,false,{role:'player'},'p').rows.map(r=>r.uid),['p']);
+  assert(!('rake' in scopeReport(rows,false,{role:'manager'},'m').rows[0]));
+});

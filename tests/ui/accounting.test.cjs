@@ -17,9 +17,9 @@ async function testRakeInCurrentReport() {
     ];
     let level='manager',sheet;
     w.fb.httpsCallable=(_,name)=>async({op})=>{
-        assert.equal(name,'rkClubOffice');
+        assert.equal(name,'rkCashierTransfer');
         assert.equal(op,'report');
-        return {data:{level,periods:[],start:Date.now(),rows}};
+        return {data:{level,canSeeRake:level==='manager',periods:[],start:Date.now(),rows}};
     };
     w.rkWorkbook=({sheets})=>{sheet=sheets[0];return {blob:{}};};
     w.URL.createObjectURL=()=>'/report.xlsx';

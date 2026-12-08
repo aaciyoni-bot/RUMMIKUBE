@@ -163,11 +163,8 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         : originalSnapshot(key,next,...rest);
     const originalCallable=w.fb.httpsCallable;
     w.fb.httpsCallable=(functions,name)=>{
-        if(name==='rkClubOffice') return async args=>{
-            assert.equal(args.op,'report');
-            return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};
-        };
         if(name==='rkCashierTransfer') return async args=>{
+            if(args.op==='report') return {data:{level:'manager',rows:[{uid:'p1',rake:60,result:200}]}};
             assert.equal(args.op,'transfer');
             calls.push({...args});
             return {data:{ok:true}};

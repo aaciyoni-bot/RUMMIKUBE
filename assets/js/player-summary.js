@@ -123,7 +123,11 @@
     }, "\u05D8\u05D5\u05D5\u05D7 \u05EA\u05D0\u05E8\u05D9\u05DB\u05D9\u05DD"), (data?.periods || []).map(p => React.createElement("option", {
       key: p.number,
       value: p.number
-    }, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", p.number, " \xB7 ", date(p.start), "\u2013", date(p.end - 1))))), React.createElement("label", null, "\u05E1\u05D5\u05DB\u05DF ", React.createElement("select", {
+    }, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", p.number, " \xB7 ", date(p.start), "\u2013", date(p.end - 1))))), !range && data?.number && React.createElement("button", {
+      type: "button",
+      disabled: busy || !data.rows.length,
+      onClick: closeCycle
+    }, "\u05E1\u05D2\u05D9\u05E8\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8 ", data.number), React.createElement("label", null, "\u05E1\u05D5\u05DB\u05DF ", React.createElement("select", {
       value: agent,
       onChange: e => A(e.target.value)
     }, React.createElement("option", {
@@ -203,12 +207,7 @@
       dir: "ltr"
     }, amount(net))), React.createElement("td", null, React.createElement("bdi", {
       dir: "ltr"
-    }, amount(fee)))))))), !range && data.number && React.createElement("div", {
-      className: "rk-summary-tools"
-    }, React.createElement("button", {
-      disabled: busy || !data.rows.length,
-      onClick: closeCycle
-    }, "\u05E1\u05D2\u05D9\u05E8\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8 ", data.number)), closeError && React.createElement("p", {
+    }, amount(fee)))))))), closeError && React.createElement("p", {
       role: "alert"
     }, closeError), !rows.length && React.createElement("p", {
       role: "status"
