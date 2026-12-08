@@ -5,5 +5,17 @@ const {getFirestore} = require('firebase-admin/firestore');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {createCashier} = require('./transfer');
 
+const {createSummary} = require('./playerSummary');
+const {createHash} = require('node:crypto');
+
+// The same two verified owner identities used by rkOwnerEntryRake.
+const ownerKeys = new Set([
+  "7a31302939ef54104ffa7347179d43cde1da08e1bd3ebbced2b17ac5738cef64",
+  "527adf3f14c726448e9ed32c49be9e09c17c62b10beb9f98ec74759c991a6bf4"
+]);
+const isSummaryOwner = email => ownerKeys.has(createHash('sha256').update(email).digest('hex'));
 initializeApp();
-exports.rkCashierTransfer = onCall({maxInstances:5}, createCashier(getFirestore(), HttpsError));
+const transfer = createCashier(getFirestore(), HttpsError);
+const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner);
+exports.rkCashierTransfer = onCall({maxInstances:5}, request =>
+  request.data?.op === 'playerSummary' ? summary(request) : transfer(request));

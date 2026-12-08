@@ -1,0 +1,62 @@
+(function(){
+  const format = new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
+  const date = at=>new Intl.DateTimeFormat('he-IL',{timeZone:'Asia/Jerusalem'}).format(at);
+  const columns = ['שחקן','מספר ניצחונות','מספר הפסדים','סכום הזכיות','סכום ההפסדים','תוצאה נטו בצ׳יפים','רייק מחושב'];
+  const heading = [['שחקן'],['מספר','ניצחונות'],['מספר','הפסדים'],['סכום','הזכיות'],['סכום','ההפסדים'],['תוצאה נטו','בצ׳יפים'],['רייק','מחושב']];
+  const amount = n=>n===null?'—':format.format(n/100).replace('-','−');
+  function Summary({standalone=false}){
+    const {useState,useEffect}=React;
+    const [data,D]=useState(null),[error,E]=useState(''),[agent,A]=useState('*');
+    const [range,R]=useState(null),[from,F]=useState(''),[to,T]=useState(''),[retry,B]=useState(0);
+    useEffect(()=>{
+      let active=true, running=false, dirty=false, unsub;
+      D(null);E('');
+      const fb=window.fb, read=fb.httpsCallable(fb.functions,'rkCashierTransfer');
+      async function refresh(){
+        if (!active || document.hidden) return;
+        if (running) {dirty=true;return;}
+        running=true;
+        try {
+          const result=await read({op:'playerSummary',...range});
+          if (!active) return;
+          D(result.data);E('');
+          if (!unsub && fb.onSnapshot) {
+            const query=fb.query(fb.collection(fb.db,'gameLog'),fb.orderBy('at','desc'),fb.limit(1));
+            let initialized=false;
+            unsub=fb.onSnapshot(query,()=>{if (initialized) refresh(); initialized=true;},()=>{});
+          }
+        } catch(e){if(active){D(null);E(e.code==='functions/permission-denied'?'הסיכום זמין לבעלי המועדון':'טעינת הסיכום נכשלה');}}
+        finally {running=false;if (dirty && active) {dirty=false;refresh();}}
+      }
+      refresh();
+      const timer=setInterval(refresh,60000);
+      window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+      return ()=>{active=false;unsub?.();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+    },[range,retry]);
+    const rows=(data?.rows||[]).filter(r=>agent==='*'||r.agent===agent);
+    const net=rows.reduce((s,r)=>s+r.net,0),fee=rows.some(r=>r.rake===null)?null:rows.reduce((s,r)=>s+r.rake,0);
+    return <section className="rk-summary" dir="rtl">
+      <div className="rk-summary-tools">
+        {standalone&&<a href="/">חזרה ללובי</a>}
+        <label>סוכן <select value={agent} onChange={e=>A(e.target.value)}><option value="*">כל השחקנים</option><option value="">ללא סוכן</option>{data?.agents.map(a=><option key={a.uid} value={a.uid}>{a.name}</option>)}</select></label>
+        <form onSubmit={e=>{e.preventDefault();R({from,to});}}>
+          <label>מתאריך <input type="date" required value={from} max={to||undefined} onChange={e=>F(e.target.value)}/></label>
+          <label>עד תאריך <input type="date" required min={from||undefined} value={to} onChange={e=>T(e.target.value)}/></label>
+          <button>הצג</button>{range&&<button type="button" onClick={()=>{R(null);F('');T('');}}>מחזור נוכחי</button>}
+        </form>
+      </div>
+      {error?<p role="alert">{error} <button onClick={()=>B(n=>n+1)}>נסה שוב</button></p>:!data?<p role="status">טוען סיכום…</p>:
+      <><div className="rk-summary-sheet"><div className="rk-summary-title"><h2>התחשבנות שחקנים</h2>
+          <span dir="ltr">{date(data.start)}–{date(data.end-1)}</span></div>
+        <div className="rk-summary-scroll" tabIndex="0" aria-label="טבלת התחשבנות שחקנים"><table>
+          <colgroup>{[18,12,12,14,14,16,14].map((v,i)=><col key={i} style={{width:v+'%'}}/>)}</colgroup>
+          <thead><tr>{heading.map((parts,i)=><th scope="col" key={i} aria-label={columns[i]}>{parts.map(p=><span key={p}>{p}</span>)}</th>)}</tr></thead>
+          <tbody>{rows.map(r=><tr key={r.uid}><th scope="row">{r.name}</th>{[r.wins,r.losses,amount(r.won),amount(r.lost),amount(r.net),amount(r.rake)].map((v,i)=><td key={i}><bdi dir="ltr">{v}</bdi></td>)}</tr>)}</tbody>
+          <tfoot><tr><th scope="row">סה״כ</th><td colSpan={4}></td><td><bdi dir="ltr">{amount(net)}</bdi></td><td><bdi dir="ltr">{amount(fee)}</bdi></td></tr></tfoot>
+        </table></div></div>
+        {!rows.length&&<p role="status">אין תוצאות בטווח ובשיוך שנבחרו.</p>}
+        {fee===null&&<p>— מציין שחסרה אסמכתה לרייק אישי בתקופה שנבחרה.</p>}</>}
+    </section>;
+  }
+  window.RkPlayerSummary=Summary;
+})();

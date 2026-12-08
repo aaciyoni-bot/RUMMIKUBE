@@ -34,6 +34,8 @@
 <link rel="stylesheet" href="assets/css/design-preview.css?v=207">
 <style>.office-topbar .office-lobby-link{display:inline-flex;align-items:center;min-height:40px;padding:3px 12px;border:1px solid currentColor;border-radius:9px;font-weight:700;color:inherit;white-space:nowrap}</style><link rel="stylesheet" href="/assets/css/club-cashier.css?v=240">
 <script src="/assets/js/rk-xlsx.js?v=216"></script>
+<link rel="stylesheet" href="/assets/player-summary.css?v=1"/>
+<script src="/assets/js/player-summary.js?v=1"></script>
 <script src="/assets/js/club-report.js?v=262"></script>
 </head>
 <body>
@@ -105,12 +107,12 @@
   if (T) {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
     const { getAuth, setPersistence, indexedDBLocalPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signOut } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-    const { getFirestore, collection, doc, getDoc, getDocs, query, where } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const { getFirestore, collection, doc, getDoc, getDocs, query, where, onSnapshot, orderBy, limit } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
     const {getFunctions, httpsCallable} = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js");
     const app = initializeApp(T.firebase);
     const auth = getAuth(app);
     try { setPersistence(auth, indexedDBLocalPersistence).catch(()=>setPersistence(auth, browserLocalPersistence).catch(()=>{})); } catch(e){}
-    window.fb = { auth, functions:getFunctions(app), httpsCallable, db: getFirestore(app), googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, collection, doc, getDoc, getDocs, query, where };
+    window.fb = { auth, functions:getFunctions(app), httpsCallable, db: getFirestore(app), googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, collection, doc, getDoc, getDocs, query, where, onSnapshot, orderBy, limit };
   }
   window.dispatchEvent(new Event('fb-ready'));
  } catch (e) {
@@ -197,6 +199,7 @@ function App(){
   };
   if(!ready||authUser===undefined) return <Center><Spinner/> <span style={{marginRight:8}}>טוען…</span></Center>;
   if(!authUser) return <Login onLogin={login} err={err}/>;
+  if(new URLSearchParams(location.search).get('view')==='summary')return <window.RkPlayerSummary key={authUser.uid} standalone/>;
   if(new URLSearchParams(location.search).get('legacy')!=='1')return <window.RackOffice.Report key={authUser.uid} standalone/>;
   return <Board key={authUser.uid} authUser={authUser} onLogout={()=>window.fb.signOut(window.fb.auth)} />;
 }

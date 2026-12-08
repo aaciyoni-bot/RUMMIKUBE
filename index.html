@@ -966,7 +966,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth, inMemoryPersistence, linkWithPopup, linkWithCredential, signInWithCredential, setPersistence, browserLocalPersistence, indexedDBLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCustomToken, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, where, updateDoc, addDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getFirestore, collection, doc, setDoc, getDoc, getDocs, onSnapshot, orderBy, limit, query, where, updateDoc, addDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
         import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
         const firebaseConfig = {
@@ -987,7 +987,7 @@
             }
             return proofAuth;
         };
-        window.fb = { auth,secondaryAuth,linkWithPopup,linkWithCredential,signInWithCredential,GoogleAuthProvider, db: getFirestore(app), functions: getFunctions(app), httpsCallable, googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCustomToken, onAuthStateChanged, signOut, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, where, updateDoc, addDoc, deleteDoc, runTransaction };
+        window.fb = { auth,secondaryAuth,linkWithPopup,linkWithCredential,signInWithCredential,GoogleAuthProvider, db: getFirestore(app), functions: getFunctions(app), httpsCallable, googleProvider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCustomToken, onAuthStateChanged, signOut, collection, doc, setDoc, getDoc, getDocs, onSnapshot, orderBy, limit, query, where, updateDoc, addDoc, deleteDoc, runTransaction };
         window.dispatchEvent(new Event('firebase-ready'));
     </script>
 <style id="table-chat-design">
@@ -1029,6 +1029,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 </style>
 <link rel="stylesheet" href="/assets/css/club-cashier.css?v=246">
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
+<link rel="stylesheet" href="/assets/player-summary.css?v=1"/>
+<script src="/assets/js/player-summary.js?v=1"></script>
 <script src="/assets/js/club-report.js?v=262"></script>
 <script src="/assets/js/club-cashier.js?v=262"></script>
 <script src="/assets/js/bot-pace.js?v=258"></script>
@@ -1038,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v262';
+        window.__APP_VER = 'v263';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4892,7 +4894,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return !!user && (canManageBots(user) || [ROLES.SUPER_ADMIN,ROLES.CLUB_OWNER,ROLES.MANAGER,ROLES.AGENT].includes(user.role));
         }
         function RackManage({pending=0,god,botAccess,botBusy,canBlock,count,enabled,onCreate,onRename,onToggle,onBlock,section,onSection,settlements='/backoffice.html'}){
-            const tabs=[['overview','בית המועדון','house'],['cashier','קופה','wallet'],['members','חברים','address-book'],['players','שחקנים','users'],['requests','בקשות הצטרפות','user-check'],['report','התחשבנות','chart-line'],...(botAccess?[['bots','מילוי שולחנות','users-gear']]:[]),['settings','ניהול','gear']];
+            const tabs=[['overview','בית המועדון','house'],['cashier','קופה','wallet'],['members','חברים','address-book'],['players','שחקנים','users'],['requests','בקשות הצטרפות','user-check'],['report','התחשבנות','chart-line'],...(onToggle?[['summary','סיכום','table']]:[]),...(botAccess?[['bots','מילוי שולחנות','users-gear']]:[]),['settings','ניהול','gear']];
             return <section className="rk-office-head" dir="rtl" id="rk-management"><h1>ניהול מועדון</h1>
                 <nav className="rk-office-nav" aria-label="ניהול מועדון">{tabs.map(([id,label,icon])=><button key={id} aria-current={id===section?'page':undefined} onClick={()=>onSection(id)}><i aria-hidden="true" className={'fa-solid fa-'+icon}/>{label}{id==='requests'&&<b>{pending}</b>}</button>)}</nav>
                 {section==='bots' && botAccess && <section className="rk-office-tools">
@@ -7978,6 +7980,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {section==='overview' && <><div id="bo-overview" className="office-kpis">{statTiles.map(t=><div key={t.label}><small>{t.label}</small><strong>{t.value}</strong></div>)}</div>{canSetAutoFill(user)&&<><OwnerRakeSummary key={user.uid} user={user}/><OwnerBotTarget key={user.uid+'-target'}/></>}</>}
                         {['cashier','members'].includes(section) && <CashierDesk members={usersList} user={user} manager={canUseCashier} club={clubSettings} section={section} onSection={setSection} onMember={setPlayerFile} loading={memberListState==='loading'}/>}
                         {section==='report' && <window.RackOffice.Report/>}
+                        {section==='summary' && canSetAutoFill(user) && <window.RkPlayerSummary/>}
                         {section==='wallet' && canUseCashier && <WalletQueue queue user={user}/>}
                         {section==='settings' && <ContactSettings/>}
                         {walletAvailable && (section==='settings' || (section==='cashier' && isAgentOnly)) && <GuestCodeIssuer agent={user.role===ROLES.AGENT}/>}
