@@ -28,36 +28,76 @@ test('an unverified owner or another account cannot read the summary',async()=>{
 });
 
 test('only explicit close archives a cycle; repeated close and late commits cannot lose or repeat a hand',async()=>{
-  let tick=100;
+  let tick=100, id=0;
   const time=(seconds,nanoseconds=0)=>({seconds,nanoseconds,toMillis:()=>seconds*1000+nanoseconds/1e6});
   const docs=new Map();
   const put=(key,data,t=time(1))=>docs.set(key,{data,t});
-  function ref(path){return {path,doc:id=>ref(path+'/'+id),collection:key=>ref(path+'/'+key),
+  function ref(path){return {path,doc:key=>ref(path+'/'+(key||++id)),collection:key=>ref(path+'/'+key),
     where:()=>ref(path),select:()=>ref(path),orderBy:()=>ref(path)};}
   function snap(key){
     const d=docs.get(key);
-    return {exists:!!d,readTime:time(tick),createTime:d?.t,updateTime:d?.t,get:k=>d?.data[k],data:()=>d?.data};
+    return {id:key.split('/').pop(),ref:ref(key),exists:!!d,readTime:time(tick),createTime:d?.t,updateTime:d?.t,get:k=>d?.data[k],data:()=>d?.data};
   }
-  const db={doc:ref,collection:ref,runTransaction:async fn=>fn({
+  const db={doc:ref,collection:ref,runTransaction:async fn=>{
+    const writes=[];
+    const result=await fn({
     get:async r=>r.path.split('/').length%2===0?snap(r.path):{docs:[...docs.keys()].filter(k=>k.substring(0,k.lastIndexOf('/'))===r.path).map(snap)},
-    create:(r,d)=>{assert(!docs.has(r.path));put(r.path,d);},set:(r,d)=>put(r.path,d)
-  })};
-  const auth={uid:'owner',token:{email:'owner',email_verified:true}},handler=createSummary(db,Error,()=>true);
+    create:(r,d)=>writes.push(()=>{assert(!docs.has(r.path));put(r.path,d,time(tick));}),
+    set:(r,d)=>writes.push(()=>put(r.path,d)),update:(r,d)=>writes.push(()=>put(r.path,{...docs.get(r.path).data,...d}))
+    });
+    writes.forEach(write=>write());return result;
+  }};
+  const auth={uid:'owner',token:{email:'owner',email_verified:true}},handler=createSummary(db,Error,()=>true,()=>time(tick));
   const call=data=>handler({auth,data});
-  put('clubs/main',{});
-  put('memberships/p_main',{uid:'p',clubId:'main'});
+  put('clubs/main',{ownerUid:'bank'});
+  put('memberships/bank_main',{uid:'bank',clubId:'main',balance:9999400});
+  put('memberships/agent_main',{uid:'agent',clubId:'main',balance:66.67,role:'agent'});
+  put('memberships/guest_main',{clubId:'main',balance:30});
+  put('memberships/bot_bank_main',{clubId:'main',uid:'bot_bank',balance:-25,isBot:true});
+  put('memberships/p_main',{uid:'p',clubId:'main',balance:252,bonusOpen:20});
   const game={uid:'p',clubId:'main',game:'rami',profit:-50,at:90000,entryJournal:true};
   put('gameLog/1',game,time(90));put('admin/entryRake/hands/1',{entries:{p:5},at:90000,clubId:'main'},time(90));
   assert.equal((await call({})).rows[0].rake,500);
   assert(!docs.has('admin/manualSettlement'));
-  await call({op:'closePlayerCycle',number:1});
-  assert.equal((await call({op:'closePlayerCycle',number:1})).alreadyClosed,true);
+  const close=number=>call({op:'closePlayerCycleWithReset',number});
+  await assert.rejects(call({op:'closePlayerCycle',number:1}),/failed-precondition/);
+  const table={clubId:'main',bank:{p:50,bot_x:2500},players:{p:{stack:50},bot_x:{stack:2500,isBot:true}}};
+  put('tables/test',{...table,phase:'playing'});
+  await assert.rejects(close(1),/failed-precondition/);
+  put('tables/test',{...table,phase:'showdown'});
+  put('tournaments/1',{clubId:'main',prizePool:100,players:{p:{}},status:'running'});
+  await assert.rejects(close(1),/failed-precondition/);
+  put('tournaments/1',{clubId:'main',status:'done'});
+  const val=(path,key)=>docs.get(path).data[key];
+  put('memberships/bad_main',{uid:'bad',clubId:'main',balance:0.001});
+  await assert.rejects(close(1),/failed-precondition/);
+  assert(!docs.has('admin/manualSettlement'));assert.equal(val('tables/test','bank').p,50);
+  assert.equal(val('memberships/agent_main','balance'),66.67);
+  docs.delete('memberships/bad_main');
+  await close(1);
+  assert.equal(val('memberships/bank_main','balance'),10000000);
+  for (const name of ['p','agent','guest','bot_bank']) assert.equal(val('memberships/'+name+'_main','balance'),0);
+  assert.equal(val('memberships/p_main','bonusOpen'),0);
+  assert.deepEqual(val('tables/test','bank'),{p:0,bot_x:2500});
+  assert.equal(val('tables/test','players').p.stack,0);
+  const archived='admin/manualSettlement/cycles/1';
+  assert.equal(val(archived+'/accounts/p','balance'),252);assert.equal(val(archived+'/accounts/p','onTables'),50);
+  assert.equal(val(archived+'/wallets/guest','balance'),30);
+  assert.deepEqual(val(archived,'reset'),{ownerUid:'bank',ownerClosing:9999400,returned:373.67,openingTreasury:10000000,capitalAdjustment:226.33});
+  put('memberships/p_main',{uid:'p',clubId:'main',balance:15});
+  assert.equal((await close(1)).alreadyClosed,true);
+  assert.equal(val('memberships/p_main','balance'),15);
   tick++;
   put('gameLog/2',game,time(100,1));put('admin/entryRake/hands/2',{entries:{p:5},at:90000,clubId:'main'},time(100,1));
   const next=await call({}),past=await call({cycle:1});
   assert.equal(next.number,2);assert.equal(next.rows[0].losses,1);assert.equal(next.rows[0].rake,500);
   assert.equal(past.number,1);assert.equal(past.rows[0].losses,1);assert.equal(past.rows[0].rake,500);
   assert.equal(next.periods.length,1);
+  await close(2);tick++;
+  assert.equal((await call({})).rows.length,0);
+  put('memberships/p_main',{uid:'p',clubId:'main',balance:5});
+  await close(3);
+  assert.equal(val('memberships/p_main','balance'),0);
 });
 
 test('office fees match the manual summary, wallet movements are separate and rake is owner-only',()=>{

@@ -82,12 +82,12 @@
       };
     }, [range, retry]);
     async function closeCycle() {
-      if (busy || range || !data || !window.confirm('לסגור את מחזור ' + data.number + ' לכל המועדון? הסיכום יישמר ומחזור חדש יתחיל מיד.')) return;
+      if (busy || range || !data || !window.confirm('לסגור את מחזור ' + data.number + ' לכל המועדון? הסיכום והרייק יישמרו. כל יתרות השחקנים יוחזרו לקופה. במחזור החדש כל השחקנים יתחילו עם 0 צ׳יפים ובקופת בעל הקלאב יהיו בדיוק 10,000,000 צ׳יפים.')) return;
       setBusy(true);
       setCloseError('');
       try {
         await window.fb.httpsCallable(window.fb.functions, 'rkCashierTransfer')({
-          op: 'closePlayerCycle',
+          op: 'closePlayerCycleWithReset',
           number: data.number
         });
         B(n => n + 1);
@@ -125,7 +125,7 @@
       value: p.number
     }, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", p.number, " \xB7 ", date(p.start), "\u2013", date(p.end - 1))))), !range && data?.number && React.createElement("button", {
       type: "button",
-      disabled: busy || !data.rows.length,
+      disabled: busy,
       onClick: closeCycle
     }, "\u05E1\u05D2\u05D9\u05E8\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8 ", data.number), React.createElement("label", null, "\u05E1\u05D5\u05DB\u05DF ", React.createElement("select", {
       value: agent,

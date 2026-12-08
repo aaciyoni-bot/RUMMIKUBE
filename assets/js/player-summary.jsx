@@ -35,10 +35,10 @@
       return ()=>{active=false;unsub?.();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
     },[range,retry]);
     async function closeCycle(){
-      if (busy || range || !data || !window.confirm('לסגור את מחזור '+data.number+' לכל המועדון? הסיכום יישמר ומחזור חדש יתחיל מיד.')) return;
+      if (busy || range || !data || !window.confirm('לסגור את מחזור '+data.number+' לכל המועדון? הסיכום והרייק יישמרו. כל יתרות השחקנים יוחזרו לקופה. במחזור החדש כל השחקנים יתחילו עם 0 צ׳יפים ובקופת בעל הקלאב יהיו בדיוק 10,000,000 צ׳יפים.')) return;
       setBusy(true);setCloseError('');
       try {
-        await window.fb.httpsCallable(window.fb.functions,'rkCashierTransfer')({op:'closePlayerCycle',number:data.number});
+        await window.fb.httpsCallable(window.fb.functions,'rkCashierTransfer')({op:'closePlayerCycleWithReset',number:data.number});
         B(n=>n+1);
       } catch(e){setCloseError(e.message||'סגירת המחזור נכשלה');}
       finally{setBusy(false);}
@@ -51,7 +51,7 @@
         <label>מחזור <select value={range?.cycle|| (range?'dates':'current')} onChange={e=>{R(e.target.value==='current'?null:{cycle:Number(e.target.value)});F('');T('');}}>
           <option value="current">המחזור הפתוח</option>{range&&!range.cycle&&<option value="dates">טווח תאריכים</option>}
           {(data?.periods||[]).map(p=><option key={p.number} value={p.number}>מחזור {p.number} · {date(p.start)}–{date(p.end-1)}</option>)}</select></label>
-        {!range&&data?.number&&<button type="button" disabled={busy||!data.rows.length} onClick={closeCycle}>סגירת מחזור {data.number}</button>}
+        {!range&&data?.number&&<button type="button" disabled={busy} onClick={closeCycle}>סגירת מחזור {data.number}</button>}
         <label>סוכן <select value={agent} onChange={e=>A(e.target.value)}><option value="*">כל השחקנים</option><option value="">ללא סוכן</option>{data?.agents.map(a=><option key={a.uid} value={a.uid}>{a.name}</option>)}</select></label>
         <form onSubmit={e=>{e.preventDefault();R({from,to});}}>
           <label>מתאריך <input type="date" required value={from} max={to||undefined} onChange={e=>F(e.target.value)}/></label>

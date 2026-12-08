@@ -1,6 +1,7 @@
 'use strict';
 
 const {officeRows,scopeReport}=require('./officeReport');
+const {resetCycleWallets}=require('./cycleWallets');
 const day = 86400000;
 const israel = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Jerusalem', year:'numeric', month:'2-digit', day:'2-digit'});
 function localDate(at) {
@@ -60,7 +61,7 @@ function buildSummary(members, logs, hands, corrections) {
   return {rows:active.map(({active,...r})=>({...r,rake:incomplete.has(r.uid)?null:r.rake})),
     agents:[...new Set(active.map(r=>r.agent).filter(Boolean))].map(uid=>({uid,name:agents.get(uid)||rows.get(uid)?.name||uid}))};
 }
-function createSummary(db,HttpsError,isOwner) {
+function createSummary(db,HttpsError,isOwner,serverTimestamp) {
   return async request=>{
     const auth=request.auth;
     const input=request.data||{}, office=input.op==='report';
@@ -69,10 +70,11 @@ function createSummary(db,HttpsError,isOwner) {
     const stamp=t=>t.seconds+'.'+t.nanoseconds;
     const stateRef=db.doc('admin/manualSettlement');
     const archive=stateRef.collection('cycles');
-    const closing=input.op==='closePlayerCycle';
+    if (input.op==='closePlayerCycle') throw new HttpsError('failed-precondition','יש לרענן את האתר ולאשר את איפוס היתרות במסך הסיכום.');
+    const closing=input.op==='closePlayerCycleWithReset';
     if (closing && (!Number.isSafeInteger(input.number) || input.number<1 || input.from || input.to || input.cycle))
       throw new HttpsError('invalid-argument','אפשר לסגור רק את המחזור הנוכחי');
-    const report=await db.runTransaction(async tx=>{
+    return db.runTransaction(async tx=>{
       const member=office&&!owner?(await tx.get(db.doc('memberships/'+auth.uid+'_main'))).data():null;
       if (office&&!owner && (!member||member.clubId!=='main'||member.status!=='approved'||member.mergedInto||member.isBot))
         throw new HttpsError('permission-denied','הדוח זמין לחברים מאושרים');
@@ -101,8 +103,8 @@ function createSummary(db,HttpsError,isOwner) {
       const asOf=Math.floor(state.readTime.toMillis());
       const cutoff=state.get('cutoff');
       let start=cutoff?Math.floor(cutoff.toMillis()):0;
+      const club=(!cutoff || closing) ? await tx.get(db.doc('clubs/main')) : null;
       if (!cutoff) {
-        const club=await tx.get(db.doc('clubs/main'));
         for (const past of Object.values(club.get('closedWeeks')||{}))
           if (Number.isSafeInteger(past?.at) && past.at<=asOf) start=Math.max(start,past.at);
       }
@@ -114,7 +116,7 @@ function createSummary(db,HttpsError,isOwner) {
       // the game generated its timestamp before the owner pressed close.
       const during=q=>custom?q.where('at','>=',range.start).where('at','<',range.end):q.where('clubId','==','main');
       const [roster,logs,hands,adjust]=await Promise.all([
-        tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid','balance','mergedInto')),
+        tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid','balance','bonusOpen','bonusTotal','mergedInto')),
         tx.get(during(db.collection('gameLog')).select('uid','game','profit','rake','entryJournal','clubId','at')),
         tx.get(during(db.collection('admin/entryRake/hands')).select('entries','clubId','at')),
         tx.get(db.collection('admin/rake-adjustments/receipts').select('uid','clubId'))
@@ -124,13 +126,15 @@ function createSummary(db,HttpsError,isOwner) {
       const games=main(logs).filter(included);
       const receipts=main(hands).filter(included);
       const corrections=new Set(main(adjust).map(d=>d.get('uid')+'@'+stamp(d.createTime)));
-      const summary=buildSummary(roster.docs.map(d=>d.data()),games.map(d=>({...d.data(),stamp:stamp(d.updateTime)})),receipts.map(d=>d.get('entries')),corrections);
-      let accounts;
+      const members=roster.docs.map(d=>({...d.data(),uid:d.get('uid')||d.id.replace(/_main$/,'')}));
+      const summary=buildSummary(members,games.map(d=>({...d.data(),stamp:stamp(d.updateTime)})),receipts.map(d=>d.get('entries')),corrections);
+      let accounts,tables;
       if (office||closing) {
-        const [agentLog,tables]=await Promise.all([
+        const [agentLog,tableDocs]=await Promise.all([
           tx.get(during(db.collection('agentLog')).select('at','clubId','agentUid','amount')),
-          tx.get(db.collection('tables').where('clubId','==','main').select('bank','tournamentId'))]);
-        accounts=officeRows(roster.docs.map(d=>d.data()),summary,games.map(d=>d.data()),main(agentLog).filter(included).map(d=>d.data()),tables.docs.map(d=>d.data()));
+          tx.get(db.collection('tables').where('clubId','==','main').select(...(closing?['bank','tournamentId','players','phase','settlePending']:['bank','tournamentId'])))]);
+        tables=tableDocs;
+        accounts=officeRows(members,summary,games.map(d=>d.data()),main(agentLog).filter(included).map(d=>d.data()),tables.docs.map(d=>d.data()));
       }
       if (!range.start) {
         const players=new Set(summary.rows.map(r=>r.uid));
@@ -138,25 +142,17 @@ function createSummary(db,HttpsError,isOwner) {
           .reduce((first,d)=>Math.min(first,d.get('at')||asOf),asOf);
       }
       if (office) return {...range,asOf,number,periods,...scopeReport(accounts,owner,member,auth.uid)};
-      return {...range,asOf,number,periods,...summary,...(closing?{cutoff:state.readTime,accounts}:{})};
-    },{readOnly:true});
-    if (!closing || report.alreadyClosed) return report;
-    return db.runTransaction(async tx=>{
-      const current=await tx.get(stateRef);
-      if ((current.get('number')||1)!==input.number) {
-        if ((await tx.get(archive.doc(String(input.number)))).exists) return {alreadyClosed:true,number:input.number};
-        throw new HttpsError('failed-precondition','המחזור השתנה. יש לרענן');
-      }
-      const {cutoff,periods,...snapshot}=report;
-      if (!snapshot.rows.length) throw new HttpsError('failed-precondition','אין משחקים לסגירה במחזור הזה');
-      const ref=archive.doc(String(input.number));
-      const {rows,accounts,...meta}=snapshot;
-      tx.create(ref,{...meta,hasAccounts:true,closedBy:auth.uid});
-      for (const row of rows) tx.create(ref.collection('players').doc(row.uid),row);
+      if (!closing) return {...range,asOf,number,periods,...summary};
+      const tournaments=await tx.get(db.collection('tournaments').where('clubId','==','main').select('status','players','prizePool','feeTotal'));
+      const ref=archive.doc(String(number));
+      const reset=resetCycleWallets(tx,db,HttpsError,ref,club.get('ownerUid'),roster,tables,tournaments,
+        {cycle:number,clubId:'main',at:asOf,by:auth.uid});
+      tx.create(ref,{...range,asOf,number,agents:summary.agents,hasAccounts:true,closedBy:auth.uid,reset});
+      for (const row of summary.rows) tx.create(ref.collection('players').doc(row.uid),row);
       for (const row of accounts) tx.create(ref.collection('accounts').doc(row.uid),row);
-      tx.set(stateRef,{number:input.number+1,cutoff});
-      return {closed:true,number:input.number};
-    });
+      tx.set(stateRef,{number:number+1,cutoff:serverTimestamp()});
+      return {closed:true,number};
+    },closing ? {readOnly:false} : {readOnly:true});
   };
 }
 function afterCutoff(time,cutoff) {

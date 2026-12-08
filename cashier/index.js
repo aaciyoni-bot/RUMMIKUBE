@@ -1,7 +1,7 @@
 'use strict';
 
 const {initializeApp} = require('firebase-admin/app');
-const {getFirestore} = require('firebase-admin/firestore');
+const {getFirestore, FieldValue} = require('firebase-admin/firestore');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {createCashier} = require('./transfer');
 
@@ -16,6 +16,6 @@ const ownerKeys = new Set([
 const isSummaryOwner = email => ownerKeys.has(createHash('sha256').update(email).digest('hex'));
 initializeApp();
 const transfer = createCashier(getFirestore(), HttpsError);
-const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner);
+const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner, () => FieldValue.serverTimestamp());
 exports.rkCashierTransfer = onCall({maxInstances:5}, request =>
-  ['playerSummary','closePlayerCycle','report'].includes(request.data?.op) ? summary(request) : transfer(request));
+  ['playerSummary','closePlayerCycle','closePlayerCycleWithReset','report'].includes(request.data?.op) ? summary(request) : transfer(request));

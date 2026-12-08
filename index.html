@@ -1030,7 +1030,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="/assets/css/club-cashier.css?v=246">
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
 <link rel="stylesheet" href="/assets/player-summary.css?v=1"/>
-<script src="/assets/js/player-summary.js?v=3"></script>
+<script src="/assets/js/player-summary.js?v=4"></script>
 <script src="/assets/js/club-report.js?v=265"></script>
 <script src="/assets/js/club-cashier.js?v=262"></script>
 <script src="/assets/js/bot-pace.js?v=258"></script>
@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v265';
+        window.__APP_VER = 'v266';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -2128,7 +2128,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
         }
         const GAME_LABEL = (g) => g === 'rami-share' ? 'זיכוי מפרישת יריב' : (GAMES.find(x => x.id === g) || {}).label || g;
         const isGameResultLog = row => typeof row.game === 'string' && row.game !== '' &&
-            !['cashier', 'adjust', 'test_credit'].includes(row.game);
+            !['cashier', 'adjust', 'test_credit', 'cycle-reset'].includes(row.game);
         function summarizeWalletMovements(rows) {
             const totals = { deposits: 0, withdrawals: 0, adjustments: 0, adjustmentCount: 0 };
             for (const row of rows) {
@@ -3794,7 +3794,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                             window.fb.getDocs(window.fb.query(window.fb.collection(window.fb.db, "memberships"), window.fb.where("clubId", "==", CLUB_ID))),
                             window.fb.getDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID))
                         ]);
-                        const ledger = {}; ls.docs.forEach(d => { const l = d.data(); if (!l.uid) return; ledger[l.uid] = round2((ledger[l.uid] || 0) + (Number(l.profit) || 0)); });
+                        const ledger = {}; ls.docs.forEach(d => { const l = d.data(); if (!l.uid) return; ledger[l.uid] = round2((ledger[l.uid] || 0) + (Number(l.game === 'cycle-reset' ? l.cycleWalletDelta : l.profit) || 0)); });
                         const ownerUid = cs.exists() ? (cs.data().ownerUid || '') : '';
                         let cnt = 0;
                         ms.docs.forEach(d => { const m = d.data(); if (m.isBot || m.uid === 'bot_bank' || m.uid === ownerUid) return; const bal = round2(Number(m.balance) || 0); const exp = round2(ledger[m.uid] || 0); if (Math.abs(bal - exp) > 0.01 || bal >= 1000000) cnt++; });
@@ -7557,7 +7557,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         window.fb.getDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID))
                     ]);
                     const ledger = {};
-                    ls.docs.forEach(d => { const l = d.data(); if (!l.uid) return; ledger[l.uid] = round2((ledger[l.uid] || 0) + (Number(l.profit) || 0)); });
+                    ls.docs.forEach(d => { const l = d.data(); if (!l.uid) return; ledger[l.uid] = round2((ledger[l.uid] || 0) + (Number(l.game === 'cycle-reset' ? l.cycleWalletDelta : l.profit) || 0)); });
                     const ownerUid = cs.exists() ? (cs.data().ownerUid || '') : '';
                     const mems = ms.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => !m.isBot && m.uid !== 'bot_bank');
                     const out = mems.map(m => {
