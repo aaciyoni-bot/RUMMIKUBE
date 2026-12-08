@@ -199,6 +199,7 @@ function App(){
   };
   if(!ready||authUser===undefined) return <Center><Spinner/> <span style={{marginRight:8}}>טוען…</span></Center>;
   if(!authUser) return <Login onLogin={login} err={err}/>;
+  if(new URLSearchParams(location.search).get('view')==='cycle-2-opening')return <CycleOpeningRepair key={authUser.uid}/>;
   if(new URLSearchParams(location.search).get('view')==='summary')return <window.RkPlayerSummary key={authUser.uid} standalone/>;
   if(new URLSearchParams(location.search).get('legacy')!=='1')return <window.RackOffice.Report key={authUser.uid} standalone/>;
   return <Board key={authUser.uid} authUser={authUser} onLogout={()=>window.fb.signOut(window.fb.auth)} />;
@@ -347,6 +348,27 @@ function OfficeDialog({label,onClose,children}){
     if(e.key==='Tab'){const items=[...panel.current.querySelectorAll('button,a[href],input,select,[tabindex="0"]')].filter(el=>!el.disabled);const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
   };const element=panel.current;element.addEventListener('keydown',key);return()=>{element.removeEventListener('keydown',key);if(previous?.isConnected)previous.focus();};},[]);
   return <div className="drawer-backdrop" onClick={onClose}><section ref={panel} className="detail-drawer" role="dialog" aria-modal="true" aria-label={label} onClick={e=>e.stopPropagation()}><a className="office-lobby-link" href="/?v=lobby">→ חזרה ללובי</a>{children}</section></div>;
+}
+
+function CycleOpeningRepair(){
+  const [state,setState]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const call=async action=>(await window.fb.httpsCallable(window.fb.functions,'rkCashierTransfer')({op:'repairCycleTwoOpening',number:2,action})).data;
+  async function run(apply){
+    setBusy(true);setError('');
+    try {
+      if(apply) await call('apply');
+      setState(await call('check'));
+    } catch(e){setError(e.message||'הבדיקה נכשלה');}
+    finally{setBusy(false);}
+  }
+  useEffect(()=>{run(false);},[]);
+  return <main dir="rtl"><h1>תיקון יתרות במחזור 2</h1>
+    {state&&<section><p>מחזור פתוח {state.number} · תחילת המחזור {new Date(state.start).toISOString()}</p>
+    <p>יתרת הבעלים {state.ownerBalance} · יתרת יתר הארנקים {state.otherBalance}</p>
+    <p>ארנקים עם יתרה שאינה אפס {state.nonzero} מתוך {state.otherWallets}</p>
+    {state.applied?<p>קבלת האיפוס נשמרה</p>:<button disabled={busy} onClick={()=>run(true)}>איפוס יתרות במחזור 2 בלבד · 10,000,000 לבעלים ואפס לכל היתר</button>}</section>}
+    <button disabled={busy} onClick={()=>run(false)}>בדיקת יתרות מחדש</button>{error&&<p role="alert">{error}</p>}
+  </main>;
 }
 
 function PlayerDrawer({person,rows,agentName,hideRake,onClose}){
