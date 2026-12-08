@@ -15,9 +15,7 @@ const ownerKeys = new Set([
 ]);
 const isSummaryOwner = email => ownerKeys.has(createHash('sha256').update(email).digest('hex'));
 initializeApp();
-const repairOpening = require('./repairOpening');
 const transfer = createCashier(getFirestore(), HttpsError);
 const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner, () => FieldValue.serverTimestamp());
 exports.rkCashierTransfer = onCall({maxInstances:5}, request =>
-  request.data?.op === 'repairCycleTwoOpening' ? repairOpening(getFirestore(), HttpsError, request, isSummaryOwner, () => FieldValue.serverTimestamp()) :
   ['playerSummary','closePlayerCycle','closePlayerCycleWithReset','report'].includes(request.data?.op) ? summary(request) : transfer(request));
