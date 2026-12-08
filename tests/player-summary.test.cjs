@@ -13,9 +13,11 @@ test('settled outcomes, partial credits, historical receipts and active agent sc
     {uid:'y',name:'y',agent:'',wins:0,losses:1,won:0,lost:5000,net:-5000,rake:null}]);
   assert.deepEqual(result.agents,[{uid:'a',name:'Agent'}]);
 });
-test('Jerusalem cycle and inclusive calendar dates across DST',()=>{
+test('manual cycles persist through Tuesday and date filters retain Jerusalem DST',()=>{
  const now=Date.parse('2026-12-08T10:00Z');
- assert.equal(bounds({},now).start,Date.parse('2026-12-07T22:01Z'));
+ const start=Date.parse('2026-12-05T09:00Z');
+ assert.equal(bounds({},now,start).start,start);
+ assert.equal(bounds({},now).start,0);
  assert.equal(bounds({from:'2026-03-27',to:'2026-03-27'},now).end-bounds({from:'2026-03-27',to:'2026-03-27'},now).start,23*3600000);
  assert.throws(()=>bounds({from:'2026-02-30',to:'2026-03-01'},now));
 });
@@ -23,4 +25,37 @@ test('an unverified owner or another account cannot read the summary',async()=>{
  const read=createSummary({},Error,e=>e==='owner');
  for(const token of [{email:'owner'},{email:'member',email_verified:true}])
   await assert.rejects(read({auth:{uid:'x',token}}),/permission-denied/);
+});
+
+test('only explicit close archives a cycle; repeated close and late commits cannot lose or repeat a hand',async()=>{
+  let tick=100;
+  const time=(seconds,nanoseconds=0)=>({seconds,nanoseconds,toMillis:()=>seconds*1000+nanoseconds/1e6});
+  const docs=new Map();
+  const put=(key,data,t=time(1))=>docs.set(key,{data,t});
+  function ref(path){return {path,doc:id=>ref(path+'/'+id),collection:key=>ref(path+'/'+key),
+    where:()=>ref(path),select:()=>ref(path),orderBy:()=>ref(path)};}
+  function snap(key){
+    const d=docs.get(key);
+    return {exists:!!d,readTime:time(tick),createTime:d?.t,updateTime:d?.t,get:k=>d?.data[k],data:()=>d?.data};
+  }
+  const db={doc:ref,collection:ref,runTransaction:async fn=>fn({
+    get:async r=>r.path.split('/').length%2===0?snap(r.path):{docs:[...docs.keys()].filter(k=>k.substring(0,k.lastIndexOf('/'))===r.path).map(snap)},
+    create:(r,d)=>{assert(!docs.has(r.path));put(r.path,d);},set:(r,d)=>put(r.path,d)
+  })};
+  const auth={uid:'owner',token:{email:'owner',email_verified:true}},handler=createSummary(db,Error,()=>true);
+  const call=data=>handler({auth,data});
+  put('clubs/main',{});
+  put('memberships/p_main',{uid:'p',clubId:'main'});
+  const game={uid:'p',clubId:'main',game:'rami',profit:-50,at:90000,entryJournal:true};
+  put('gameLog/1',game,time(90));put('admin/entryRake/hands/1',{entries:{p:5},at:90000,clubId:'main'},time(90));
+  assert.equal((await call({})).rows[0].rake,500);
+  assert(!docs.has('admin/manualSettlement'));
+  await call({op:'closePlayerCycle',number:1});
+  assert.equal((await call({op:'closePlayerCycle',number:1})).alreadyClosed,true);
+  tick++;
+  put('gameLog/2',game,time(100,1));put('admin/entryRake/hands/2',{entries:{p:5},at:90000,clubId:'main'},time(100,1));
+  const next=await call({}),past=await call({cycle:1});
+  assert.equal(next.number,2);assert.equal(next.rows[0].losses,1);assert.equal(next.rows[0].rake,500);
+  assert.equal(past.number,1);assert.equal(past.rows[0].losses,1);assert.equal(past.rows[0].rake,500);
+  assert.equal(next.periods.length,1);
 });

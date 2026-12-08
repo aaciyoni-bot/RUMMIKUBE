@@ -10,7 +10,7 @@
     const { useState, useEffect } = React;
     const [period, setPeriod] = useState(""), [data, setData] = useState(null), [error, setError] = useState(""), [refresh, setRefresh] = useState(0);
     const [from, F] = useState(""), [to, T] = useState(""), [range, Range] = useState(null);
-    const [q, setQ] = useState(""), [page, setPage] = useState("players"), [agent, setAgent] = useState(""), [busy, setBusy] = useState(false);
+    const [q, setQ] = useState(""), [page, setPage] = useState("players"), [agent, setAgent] = useState("");
     useEffect(() => {
       let live = true;
       setData(null);
@@ -52,18 +52,6 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(u), 1e4);
     }
-    async function closeCycle() {
-      if (!data || busy || !window.confirm("\u05DC\u05E1\u05D2\u05D5\u05E8 \u05D0\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8 " + data.number + " \u05D5\u05DC\u05E9\u05DE\u05D5\u05E8 \u05D3\u05D5\u05D7 \u05E1\u05D5\u05E4\u05D9? \u05D4\u05DE\u05D7\u05D6\u05D5\u05E8 \u05D4\u05D1\u05D0 \u05D9\u05EA\u05D7\u05D9\u05DC \u05DE\u05D9\u05D3.")) return;
-      setBusy(true);
-      try {
-        await office({ op: "close", number: data.number, start: data.start });
-        setRefresh((n) => n + 1);
-      } catch (e) {
-        setError(e.message);
-      } finally {
-        setBusy(false);
-      }
-    }
     return /* @__PURE__ */ React.createElement("section", { dir: "rtl", className: "rk-office-report" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("div", null, standalone && /* @__PURE__ */ React.createElement("a", { href: "/?v=lobby" }, "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05DC\u05D5\u05D1\u05D9 \u2190"), /* @__PURE__ */ React.createElement("h1", null, "\u05D4\u05EA\u05D7\u05E9\u05D1\u05E0\u05D5\u05EA \u05D4\u05DE\u05D5\u05E2\u05D3\u05D5\u05DF")), /* @__PURE__ */ React.createElement("button", { onClick: () => setRefresh((n) => n + 1) }, "\u05E8\u05E2\u05E0\u05D5\u05DF")), error && /* @__PURE__ */ React.createElement("p", { role: "alert" }, error), !data && !error && /* @__PURE__ */ React.createElement("p", { role: "status" }, "\u05D8\u05D5\u05E2\u05DF \u05D3\u05D5\u05D7\u2026"), data && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "office-filters" }, /* @__PURE__ */ React.createElement("label", null, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", /* @__PURE__ */ React.createElement("select", { value: period, onChange: (e) => {
       setPeriod(e.target.value);
       Range(null);
@@ -82,7 +70,7 @@
       setAgent(r.uid);
       setPage("players");
       setQ("");
-    } }, r.name) : typeof r[k] === "number" ? /* @__PURE__ */ React.createElement("bdi", null, ["result", "total", "adjust", "cash", "tournament"].includes(k) ? signed(r[k]) : k === "count" ? r[k] : money(r[k])) : r[k] || "\u2014")))))), !list.length && /* @__PURE__ */ React.createElement("p", null, "\u05D0\u05D9\u05DF \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05DC\u05D4\u05E6\u05D2\u05D4")), /* @__PURE__ */ React.createElement("footer", null, !period && !range && data.level === "manager" && /* @__PURE__ */ React.createElement("button", { disabled: busy, onClick: closeCycle }, "\u05E1\u05D2\u05D9\u05E8\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8"), /* @__PURE__ */ React.createElement("a", { href: "/backoffice.html?legacy=1" }, "\u05D0\u05E8\u05DB\u05D9\u05D5\u05DF \u05D3\u05D5\u05D7\u05D5\u05EA \u05E9\u05D1\u05D5\u05E2\u05D9\u05D9\u05DD"))));
+    } }, r.name) : typeof r[k] === "number" ? /* @__PURE__ */ React.createElement("bdi", null, ["result", "total", "adjust", "cash", "tournament"].includes(k) ? signed(r[k]) : k === "count" ? r[k] : money(r[k])) : r[k] || "\u2014")))))), !list.length && /* @__PURE__ */ React.createElement("p", null, "\u05D0\u05D9\u05DF \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05DC\u05D4\u05E6\u05D2\u05D4")), /* @__PURE__ */ React.createElement("footer", null, !period && !range && data.level === "manager" && /* @__PURE__ */ React.createElement("a", { href: "/backoffice.html?view=summary" }, "סיכום וסגירת מחזור"), /* @__PURE__ */ React.createElement("a", { href: "/backoffice.html?legacy=1" }, "\u05D0\u05E8\u05DB\u05D9\u05D5\u05DF \u05D3\u05D5\u05D7\u05D5\u05EA \u05E9\u05D1\u05D5\u05E2\u05D9\u05D9\u05DD"))));
   }
   window.RackOffice = { Report, office };
 })();

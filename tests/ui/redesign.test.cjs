@@ -179,7 +179,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     w.fb.auth.currentUser={uid:'treasury'};
     w.screens.setAccess({uid:'treasury',owner:true});
     const priorRakeCallable=w.fb.httpsCallable;
-    w.fb.httpsCallable=(functions,name)=>name==='rkOwnerEntryRake'?async()=>({data:{byUid:{p1:32.5},incomplete:[]}}):name==='rkOwnerRakeSummary'?async()=>({data:{recordedRake:72.5,mixedComputerResult:-15}}):priorRakeCallable(functions,name);
+    w.fb.httpsCallable=(functions,name)=>name==='rkCashierTransfer'?async data=>data.op==='playerSummary'?{data:{rows:[{uid:'p1',rake:3250}]}}:priorRakeCallable(functions,name)(data):name==='rkOwnerRakeSummary'?async()=>({data:{recordedRake:72.5,mixedComputerResult:-15}}):priorRakeCallable(functions,name);
     await render(manage({...manager,uid:'treasury',role:'club_owner'}));
     assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/72\.50/);
     assert.match(w.document.querySelector('[aria-label="סיכום רייק לבעלים"]').textContent,/-15\.00/);

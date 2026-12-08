@@ -10,7 +10,7 @@
     const {useState,useEffect}=React;
     const [period,setPeriod]=useState(''),[data,setData]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
     const [from,F]=useState(''),[to,T]=useState(''),[range,Range]=useState(null);
-    const [q,setQ]=useState(''),[page,setPage]=useState('players'),[agent,setAgent]=useState(''),[busy,setBusy]=useState(false);
+    const [q,setQ]=useState(''),[page,setPage]=useState('players'),[agent,setAgent]=useState('');
     useEffect(()=>{let live=true;setData(null);setError('');office({op:'report',cycle:period,...(range||{})}).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[period,range,refresh]);
     const rows=data?.rows||[], agents=rows.filter(r=>r.role==='agent');
     const canSeeRake=data?.level!=='player';
@@ -32,10 +32,6 @@
       const sheet={name:page==='agents'?'סוכנים':'שחקנים',notes:['RUMMIKUBE · התחשבנות מועדון',title,date(data.start)+' – '+date(data.end||Date.now()),'כל הסכומים בצ׳יפים של משחק'],columns:col.map(([k,label])=>({label,width:k==='name'?28:20,money:!['name','id','count'].includes(k)})),rows:list.map(r=>col.map(([k])=>r[k])),totals:col.map(([k])=>k==='name'?'סה״כ':k==='id'?'':sum(list,k))};
       const {blob}=window.rkWorkbook({sheets:[sheet],filename:'report.xlsx'});const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='RUMMIKUBE-'+sheet.name+'-'+(period||data.number)+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);
     }
-    async function closeCycle(){
-      if(!data||busy||!window.confirm('לסגור את מחזור '+data.number+' ולשמור דוח סופי? המחזור הבא יתחיל מיד.'))return;
-      setBusy(true);try{await office({op:'close',number:data.number,start:data.start});setRefresh(n=>n+1);}catch(e){setError(e.message);}finally{setBusy(false);}
-    }
     return <section dir="rtl" className="rk-office-report">
       <header><div>{standalone&&<a href="/?v=lobby">חזרה ללובי ←</a>}<h1>התחשבנות המועדון</h1></div><button onClick={()=>setRefresh(n=>n+1)}>רענון</button></header>
       {error&&<p role="alert">{error}</p>}
@@ -47,7 +43,7 @@
       <nav className="office-tabs"><button aria-pressed={page==='players'} onClick={()=>setPage('players')}>תוצאות שחקנים</button>{data.level!=='player'&&<button aria-pressed={page==='agents'} onClick={()=>setPage('agents')}>התחשבנות סוכנים</button>}</nav>
       <div className="office-filters"><input aria-label="חיפוש בדוח" placeholder="חיפוש לפי שם או מזהה" value={q} onChange={e=>setQ(e.target.value)}/>{agents.length>0&&<select aria-label="סוכן" value={agent} onChange={e=>setAgent(e.target.value)}><option value="">כל הסוכנים</option>{agents.map(a=><option key={a.uid} value={a.uid}>{a.name}</option>)}</select>}<button onClick={download}>ייצוא לאקסל</button><button onClick={()=>window.print()}>הדפסה</button></div>
       <div className="office-grid"><table data-view={page}><thead><tr>{col.map(([k,l])=><th key={k} data-field={k} scope="col">{l}</th>)}</tr></thead><tbody>{list.map(r=><tr key={r.uid}>{col.map(([k])=><td key={k} data-field={k}>{k==='name'&&page==='agents'?<button onClick={()=>{setAgent(r.uid);setPage('players');setQ('');}}>{r.name}</button>:typeof r[k]==='number'?<bdi>{['result','total','adjust','cash','tournament'].includes(k)?signed(r[k]):k==='count'?r[k]:money(r[k])}</bdi>:r[k]||'—'}</td>)}</tr>)}</tbody></table>{!list.length&&<p>אין רשומות להצגה</p>}</div>
-      <footer>{!period&&!range&&data.level==='manager'&&<button disabled={busy} onClick={closeCycle}>סגירת מחזור</button>}<a href="/backoffice.html?legacy=1">ארכיון דוחות שבועיים</a></footer></>}
+      <footer>{!period&&!range&&data.level==='manager'&&<a href="/backoffice.html?view=summary">סיכום וסגירת מחזור</a>}<a href="/backoffice.html?legacy=1">ארכיון דוחות שבועיים</a></footer></>}
     </section>;
   }
   window.RackOffice={Report,office};

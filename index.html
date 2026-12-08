@@ -1030,8 +1030,8 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <link rel="stylesheet" href="/assets/css/club-cashier.css?v=246">
 <script src="/assets/js/rk-xlsx.js?v=217"></script>
 <link rel="stylesheet" href="/assets/player-summary.css?v=1"/>
-<script src="/assets/js/player-summary.js?v=1"></script>
-<script src="/assets/js/club-report.js?v=262"></script>
+<script src="/assets/js/player-summary.js?v=2"></script>
+<script src="/assets/js/club-report.js?v=264"></script>
 <script src="/assets/js/club-cashier.js?v=262"></script>
 <script src="/assets/js/bot-pace.js?v=258"></script>
 </head>
@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v263';
+        window.__APP_VER = 'v264';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -5452,15 +5452,18 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 let active=true;
                 const read=async()=>{
                     try {
-                        const response=await window.fb.httpsCallable(window.fb.functions,'rkOwnerEntryRake')({start:cycleStartIL(0)});
-                        if(!response.data?.byUid || !Array.isArray(response.data.incomplete))throw Error();
-                        if(active){setFees(response.data);setFeesFailed(false);}
+                        const response=await window.fb.httpsCallable(window.fb.functions,'rkCashierTransfer')({op:'playerSummary'});
+                        const rows=response.data?.rows;
+                        if(!Array.isArray(rows))throw Error();
+                        const byUid=Object.fromEntries(rows.filter(r=>r.rake!==null).map(r=>[r.uid,r.rake/100]));
+                        if(active){setFees({byUid,incomplete:rows.filter(r=>r.rake===null).map(r=>r.uid)});setFeesFailed(false);}
                     } catch {if(active){setFees(null);setFeesFailed(true);}}
                 };
                 setFees(null);setFeesFailed(false);read();
-                return ()=>{active=false;};
+                const timer=setInterval(read,60000);
+                return ()=>{active=false;clearInterval(timer);};
             },[user.uid,showRake,version]);
-            return <Cashier key={section} initialTab={section==='members'?'members':'trade'} members={visible} treasury={visible.find(m=>m.uid===club?.ownerUid)} accounting={{players:Object.fromEntries((report?.rows||[]).map(({rake,...r})=>[r.uid,r]))}} showRake={showRake} entryFees={fees} feesFailed={feesFailed} loading={loading} error={err} onRefresh={()=>V(n=>n+1)} onBack={()=>onSection('overview')} onWallet={()=>onSection('wallet')} onManage={()=>onSection('requests')} onMember={onMember} onSettlement={()=>onSection('report')} avatarUrl={avatarUrl} canTransfer={manager} clubId={CLUB_ID} viewerId={user.uid} call={(name,d)=>window.RackOffice.office(name==='pkClubDirectory'?{op:'history',cursor:d.cursor}:{op:'transfer',targetUid:d.targetUid,amount:d.amount,requestId:d.requestId})}/>;
+            return <Cashier key={section} initialTab={section==='members'?'members':'trade'} members={visible} treasury={visible.find(m=>m.uid===club?.ownerUid)} accounting={{players:Object.fromEntries((report?.rows||[]).map(({rake,...r})=>[r.uid,r]))}} showRake={showRake} entryFees={fees} feesFailed={feesFailed} loading={loading} error={err} onRefresh={()=>V(n=>n+1)} onBack={()=>onSection('overview')} onWallet={()=>onSection('wallet')} onManage={()=>onSection('requests')} onMember={onMember} onSettlement={()=>onSection(showRake?'summary':'report')} avatarUrl={avatarUrl} canTransfer={manager} clubId={CLUB_ID} viewerId={user.uid} call={(name,d)=>window.RackOffice.office(name==='pkClubDirectory'?{op:'history',cursor:d.cursor}:{op:'transfer',targetUid:d.targetUid,amount:d.amount,requestId:d.requestId})}/>;
         }
 
         function PendingView({ user,clubName, status, onBack }) {
@@ -7418,23 +7421,6 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 catch(e) { showToast("שגיאה", "error"); }
             };
 
-            const closeWeek = async () => {
-                if (!view) return;
-                if (!window.confirm(`לסגור ולנעול את המחזור הזה?\nרייק ברוטו ${formatMoney(view.grossRake)} · עמלות סוכנים ${formatMoney(view.totalCuts)} · רייק נטו לקלאב ${formatMoney(view.ownerNet)}`)) return;
-                setBusy(true);
-                try {
-                    await window.fb.updateDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID), {
-                        [`closedWeeks.${from}`]: {
-                            at: Date.now(), by: user.username,
-                            grossRake: view.grossRake, totalCuts: view.totalCuts, ownerNet: view.ownerNet,
-                            agents: view.agents.map(a => ({ uid: a.uid, name: a.username, cut: a.cutPaid })), paid: {}
-                        }
-                    });
-                    showToast("המחזור נסגר וננעל 🔒", "success");
-                } catch(e) { showToast("שגיאה בסגירה", "error"); }
-                setBusy(false);
-            };
-
             const togglePaid = async (agentUid) => {
                 const cur = !!(closedInfo?.paid || {})[agentUid];
                 try { await window.fb.updateDoc(window.fb.doc(window.fb.db, "clubs", CLUB_ID), { [`closedWeeks.${closedEntry?.[0] || from}.paid.${agentUid}`]: !cur }); }
@@ -7456,7 +7442,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
                         <h3 className="text-lg font-black text-white flex items-center gap-2">
                             <span className="w-8 h-8 rounded-lg bg-purple-500/15 border border-purple-500/30 flex items-center justify-center"><i className="fa-solid fa-scale-balanced text-purple-400 text-sm"></i></span>
-                            דוח סגירה שבועי
+                            דוח פעילות שבועי
                             {locked && <span className="text-[10px] bg-slate-800 border border-white/15 text-slate-300 px-2.5 py-1 rounded-full font-bold">🔒 נסגר ע"י {closedInfo.by}</span>}
                         </h3>
                         <div className="flex gap-1.5 flex-wrap">
@@ -7534,11 +7520,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                 {view.players.length === 0 && <div className="text-slate-600 text-sm font-bold py-4 text-center">אין נתונים במחזור הזה.</div>}
                             </div>
 
-                            {isOwner && !locked && (
-                                <button onClick={closeWeek} disabled={busy} className="w-full py-3 rounded-2xl bg-gradient-to-b from-purple-600 to-purple-800 hover:from-purple-500 text-white font-black shadow-lg disabled:opacity-40">
-                                    🔒 סגור ונעל את המחזור הזה
-                                </button>
-                            )}
+                            {canSetAutoFill(user) && <a href="/backoffice.html?view=summary">לסיכום ולסגירת המחזור הפתוח</a>}
                             {locked && (
                                 <div className="text-[11px] text-slate-500 font-bold text-center">המחזור ננעל ב-{new Date(closedInfo.at).toLocaleDateString('he-IL')} · רייק {formatMoney(closedInfo.grossRake)} · עמלות {formatMoney(closedInfo.totalCuts)} · נטו {formatMoney(closedInfo.ownerNet)}</div>
                             )}

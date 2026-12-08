@@ -17,15 +17,8 @@ function midnight(date) {
   }
   throw Error('invalid date');
 }
-function bounds(input, now) {
-  const today = localDate(now);
-  if (!input.from && !input.to) {
-    const t = Date.parse(today+'T00:00:00Z');
-    const offset = (new Date(t).getUTCDay()+5)%7;
-    let since = new Date(t-day*offset).toISOString().slice(0,10);
-    if (midnight(since)+60000>now) since = new Date(t-day*(offset+7)).toISOString().slice(0,10);
-    return {start:midnight(since)+60000, end:now+1};
-  }
+function bounds(input, now, cycleStart=0) {
+  if (!input.from && !input.to) return {start:cycleStart, end:now+1};
   const start = midnight(input.from), last = midnight(input.to);
   if (last<start || start>now || last-start>366*day) throw Error('invalid range');
   const next = new Date(Date.parse(input.to+'T00:00:00Z')+day).toISOString().slice(0,10);
@@ -72,21 +65,80 @@ function createSummary(db,HttpsError,isOwner) {
     if (!auth?.uid || auth.token?.email_verified!==true || !isOwner(String(auth.token.email||'').trim().toLowerCase()))
       throw new HttpsError('permission-denied','הסיכום זמין לבעלי המועדון');
     const stamp=t=>t.seconds+'.'+t.nanoseconds;
-    return db.runTransaction(async tx=>{
-      const roster=await tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid'));
-      const asOf=roster.readTime.toMillis();
+    const input=request.data||{};
+    const stateRef=db.doc('admin/manualSettlement');
+    const archive=stateRef.collection('cycles');
+    const closing=input.op==='closePlayerCycle';
+    if (closing && (!Number.isSafeInteger(input.number) || input.number<1 || input.from || input.to || input.cycle))
+      throw new HttpsError('invalid-argument','אפשר לסגור רק את המחזור הנוכחי');
+    const report=await db.runTransaction(async tx=>{
+      const state=await tx.get(stateRef);
+      const number=state.get('number') || 1;
+      const periods=(await tx.get(archive.orderBy('number','desc').select('number','start','end'))).docs.map(d=>d.data());
+      if (input.cycle!=null) {
+        if (!Number.isSafeInteger(input.cycle) || !periods.some(p=>p.number===input.cycle))
+          throw new HttpsError('not-found','המחזור לא נמצא');
+        const ref=archive.doc(String(input.cycle));
+        const [meta,items]=await Promise.all([tx.get(ref),tx.get(ref.collection('players'))]);
+        return {...meta.data(),rows:items.docs.map(d=>d.data()),periods};
+      }
+      if (closing && input.number!==number) {
+        if (periods.some(p=>p.number===input.number)) return {alreadyClosed:true,number:input.number};
+        throw new HttpsError('failed-precondition','המחזור השתנה. יש לרענן');
+      }
+      const asOf=Math.floor(state.readTime.toMillis());
+      const cutoff=state.get('cutoff');
+      let start=cutoff?Math.floor(cutoff.toMillis()):0;
+      if (!cutoff) {
+        const club=await tx.get(db.doc('clubs/main'));
+        for (const past of Object.values(club.get('closedWeeks')||{}))
+          if (Number.isSafeInteger(past?.at) && past.at<=asOf) start=Math.max(start,past.at);
+      }
+      const custom=!!(input.from||input.to);
       let range;
-      try { range=bounds(request.data||{},asOf); } catch { throw new HttpsError('invalid-argument','יש לבחור טווח תקין של עד שנה'); }
-      const during=q=>q.where('at','>=',range.start).where('at','<',range.end);
-      const [logs,hands,adjust]=await Promise.all([
-        tx.get(during(db.collection('gameLog')).select('uid','game','profit','rake','entryJournal','clubId')),
-        tx.get(during(db.collection('admin/entryRake/hands')).select('entries','clubId')),
+      try {range=bounds(input,asOf,start);} catch {throw new HttpsError('invalid-argument','יש לבחור טווח תקין של עד שנה');}
+      // For manual cycles use the record's Firestore commit time. A hand whose
+      // transaction finishes after the close belongs in the next cycle, even if
+      // the game generated its timestamp before the owner pressed close.
+      const during=q=>custom?q.where('at','>=',range.start).where('at','<',range.end):q.where('clubId','==','main');
+      const [roster,logs,hands,adjust]=await Promise.all([
+        tx.get(db.collection('memberships').where('clubId','==','main').select('uid','username','role','isBot','playerId','agentUid')),
+        tx.get(during(db.collection('gameLog')).select('uid','game','profit','rake','entryJournal','clubId','at')),
+        tx.get(during(db.collection('admin/entryRake/hands')).select('entries','clubId','at')),
         tx.get(db.collection('admin/rake-adjustments/receipts').select('uid','clubId'))
       ]);
       const main=s=>s.docs.filter(d=>d.get('clubId')==='main');
+      const included=d=>custom || (cutoff ? afterCutoff(d.createTime,cutoff) : d.get('at')>=start);
+      const games=main(logs).filter(included);
+      const receipts=main(hands).filter(included);
       const corrections=new Set(main(adjust).map(d=>d.get('uid')+'@'+stamp(d.createTime)));
-      return {...range,asOf,...buildSummary(roster.docs.map(d=>d.data()),main(logs).map(d=>({...d.data(),stamp:stamp(d.updateTime)})),main(hands).map(d=>d.get('entries')),corrections)};
+      const summary=buildSummary(roster.docs.map(d=>d.data()),games.map(d=>({...d.data(),stamp:stamp(d.updateTime)})),receipts.map(d=>d.get('entries')),corrections);
+      if (!range.start) {
+        const players=new Set(summary.rows.map(r=>r.uid));
+        range.start=games.filter(d=>players.has(d.get('uid')) && ['rami','rummikub','rami-share'].includes(d.get('game')))
+          .reduce((first,d)=>Math.min(first,d.get('at')||asOf),asOf);
+      }
+      return {...range,asOf,number,periods,...summary,...(closing?{cutoff:state.readTime}:{})};
     },{readOnly:true});
+    if (!closing || report.alreadyClosed) return report;
+    return db.runTransaction(async tx=>{
+      const current=await tx.get(stateRef);
+      if ((current.get('number')||1)!==input.number) {
+        if ((await tx.get(archive.doc(String(input.number)))).exists) return {alreadyClosed:true,number:input.number};
+        throw new HttpsError('failed-precondition','המחזור השתנה. יש לרענן');
+      }
+      const {cutoff,periods,...snapshot}=report;
+      if (!snapshot.rows.length) throw new HttpsError('failed-precondition','אין משחקים לסגירה במחזור הזה');
+      const ref=archive.doc(String(input.number));
+      const {rows,...meta}=snapshot;
+      tx.create(ref,{...meta,closedBy:auth.uid});
+      for (const row of rows) tx.create(ref.collection('players').doc(row.uid),row);
+      tx.set(stateRef,{number:input.number+1,cutoff});
+      return {closed:true,number:input.number};
+    });
   };
 }
-module.exports={buildSummary,bounds,createSummary};
+function afterCutoff(time,cutoff) {
+  return time.seconds>cutoff.seconds || (time.seconds===cutoff.seconds && time.nanoseconds>cutoff.nanoseconds);
+}
+module.exports={buildSummary,bounds,createSummary,afterCutoff};

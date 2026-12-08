@@ -22,6 +22,8 @@
       [from, F] = useState(''),
       [to, T] = useState(''),
       [retry, B] = useState(0);
+    const [busy, setBusy] = useState(false),
+      [closeError, setCloseError] = useState('');
     useEffect(() => {
       let active = true,
         running = false,
@@ -79,6 +81,22 @@
         document.removeEventListener('visibilitychange', refresh);
       };
     }, [range, retry]);
+    async function closeCycle() {
+      if (busy || range || !data || !window.confirm('לסגור את מחזור ' + data.number + ' לכל המועדון? הסיכום יישמר ומחזור חדש יתחיל מיד.')) return;
+      setBusy(true);
+      setCloseError('');
+      try {
+        await window.fb.httpsCallable(window.fb.functions, 'rkCashierTransfer')({
+          op: 'closePlayerCycle',
+          number: data.number
+        });
+        B(n => n + 1);
+      } catch (e) {
+        setCloseError(e.message || 'סגירת המחזור נכשלה');
+      } finally {
+        setBusy(false);
+      }
+    }
     const rows = (data?.rows || []).filter(r => agent === '*' || r.agent === agent);
     const net = rows.reduce((s, r) => s + r.net, 0),
       fee = rows.some(r => r.rake === null) ? null : rows.reduce((s, r) => s + r.rake, 0);
@@ -89,7 +107,23 @@
       className: "rk-summary-tools"
     }, standalone && React.createElement("a", {
       href: "/"
-    }, "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05DC\u05D5\u05D1\u05D9"), React.createElement("label", null, "\u05E1\u05D5\u05DB\u05DF ", React.createElement("select", {
+    }, "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05DC\u05D5\u05D1\u05D9"), React.createElement("label", null, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", React.createElement("select", {
+      value: range?.cycle || (range ? 'dates' : 'current'),
+      onChange: e => {
+        R(e.target.value === 'current' ? null : {
+          cycle: Number(e.target.value)
+        });
+        F('');
+        T('');
+      }
+    }, React.createElement("option", {
+      value: "current"
+    }, "\u05D4\u05DE\u05D7\u05D6\u05D5\u05E8 \u05D4\u05E4\u05EA\u05D5\u05D7"), range && !range.cycle && React.createElement("option", {
+      value: "dates"
+    }, "\u05D8\u05D5\u05D5\u05D7 \u05EA\u05D0\u05E8\u05D9\u05DB\u05D9\u05DD"), (data?.periods || []).map(p => React.createElement("option", {
+      key: p.number,
+      value: p.number
+    }, "\u05DE\u05D7\u05D6\u05D5\u05E8 ", p.number, " \xB7 ", date(p.start), "\u2013", date(p.end - 1))))), React.createElement("label", null, "\u05E1\u05D5\u05DB\u05DF ", React.createElement("select", {
       value: agent,
       onChange: e => A(e.target.value)
     }, React.createElement("option", {
@@ -169,7 +203,14 @@
       dir: "ltr"
     }, amount(net))), React.createElement("td", null, React.createElement("bdi", {
       dir: "ltr"
-    }, amount(fee)))))))), !rows.length && React.createElement("p", {
+    }, amount(fee)))))))), !range && data.number && React.createElement("div", {
+      className: "rk-summary-tools"
+    }, React.createElement("button", {
+      disabled: busy || !data.rows.length,
+      onClick: closeCycle
+    }, "\u05E1\u05D2\u05D9\u05E8\u05EA \u05DE\u05D7\u05D6\u05D5\u05E8 ", data.number)), closeError && React.createElement("p", {
+      role: "alert"
+    }, closeError), !rows.length && React.createElement("p", {
       role: "status"
     }, "\u05D0\u05D9\u05DF \u05EA\u05D5\u05E6\u05D0\u05D5\u05EA \u05D1\u05D8\u05D5\u05D5\u05D7 \u05D5\u05D1\u05E9\u05D9\u05D5\u05DA \u05E9\u05E0\u05D1\u05D7\u05E8\u05D5."), fee === null && React.createElement("p", null, "\u2014 \u05DE\u05E6\u05D9\u05D9\u05DF \u05E9\u05D7\u05E1\u05E8\u05D4 \u05D0\u05E1\u05DE\u05DB\u05EA\u05D4 \u05DC\u05E8\u05D9\u05D9\u05E7 \u05D0\u05D9\u05E9\u05D9 \u05D1\u05EA\u05E7\u05D5\u05E4\u05D4 \u05E9\u05E0\u05D1\u05D7\u05E8\u05D4.")));
   }
