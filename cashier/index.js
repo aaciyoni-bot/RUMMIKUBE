@@ -16,11 +16,13 @@ const ownerKeys = new Set([
 ]);
 const isSummaryOwner = email => ownerKeys.has(createHash('sha256').update(email).digest('hex'));
 initializeApp();
+const redealHistory = require('./redealHistory').createRedealHistory(getFirestore(), HttpsError, isSummaryOwner);
 const transfer = createCashier(getFirestore(), HttpsError);
 const summary = createSummary(getFirestore(), HttpsError, isSummaryOwner, () => FieldValue.serverTimestamp());
 const decideMembership = createMembershipDecision(getFirestore(), HttpsError, email =>
   createHash('sha256').update(email).digest('hex') === "7a31302939ef54104ffa7347179d43cde1da08e1bd3ebbced2b17ac5738cef64");
 exports.rkCashierTransfer = onCall({maxInstances:5}, request => {
+  if (request.data?.op === 'redealHistory') return redealHistory(request);
   if (request.data?.op === 'decideMembership') return decideMembership(request);
   return ['playerSummary','closePlayerCycle','closePlayerCycleWithReset','report'].includes(request.data?.op) ? summary(request) : transfer(request);
 });
