@@ -87,7 +87,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         await require("./clubTerms").allHumansAccepted(db, tx, players);
       const difficulty = fullInfo && require("./ramiDifficulty");
       const selected = fullInfo && await difficulty.pick(db, tx, ref.id, deckKey, require("./ramiFullInfo").matchup(table));
-      const {state, plays} = TableClock.planClosedTurn({...table, players}, rawCards, reshuffles, selected?.level);
+      const {state, plays} = TableClock.planClosedTurn({...table, players}, rawCards, reshuffles, selected);
       const recordDecision = () => {
         if (!selected) return;
         difficulty.remember(db, tx, ref.id, selected);

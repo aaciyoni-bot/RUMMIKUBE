@@ -55,7 +55,7 @@ function stockOuts(rack, stock) {
 }
 
 // Compare the legal draws and discards. The deck and other racks are read-only.
-function chooseMove(table) {
+function chooseMove(table, target = 100) {
     const uid = table.currentTurn;
     const hand = table.players[uid].cards.filter(Boolean);
     const next = table.players[Engine.nextUid(table, uid)];
@@ -76,11 +76,15 @@ function chooseMove(table) {
         if (win) return {source, drop:win, goOut:true};
         const stock = source === "deck" ? table.deck.slice(0, -1) : table.deck;
         const stockWinsForNext = allowsFinish(stock.at(-1));
-        const outs = stockOuts(rack, stock);
+        // Use the configured fraction of upcoming stock for future-draw evaluation.
+        // Immediate finishes and opponent finish checks always use the actual tiles.
+        const horizon = target >= 99 ? stock.length : Math.max(1, Math.ceil(stock.length * target / 100));
+        const future = stock.slice(-horizon);
+        const outs = stockOuts(rack, future);
         const pairs = new Map();
         function supportFor(a, b) {
             const key = [a.id, b.id].sort().join("|");
-            if (!pairs.has(key)) pairs.set(key, stock.filter(draw => Brain.validateGroup([a, b, draw])).length);
+            if (!pairs.has(key)) pairs.set(key, future.filter(draw => Brain.validateGroup([a, b, draw])).length);
             return pairs.get(key);
         }
         for (const [i, drop] of rack.entries()) {
@@ -105,22 +109,6 @@ function chooseMove(table) {
         }
     }
     return best;
-}
-
-// This difficulty only looks at the bot's rack and the visible discard.
-function basicMove(t) {
-    const rack = t.players[t.currentTurn].cards.filter(Boolean);
-    const pile = t.discard.at(-1);
-    const held = t.turnPhase === "discard";
-    const fromPile = !held && pile && (!t.deck.length || Brain.goOutTile([...rack,pile]));
-    const source = held ? "held" : fromPile ? "discard" : "deck";
-    const hand = held ? rack : [...rack,fromPile ? pile : t.deck.at(-1)];
-    const win = Brain.goOutTile(hand);
-    if (win) return {source, drop:win, goOut:true};
-    const {leftover} = Brain.bestPartition(hand);
-    const options = leftover.length ? leftover : hand;
-    const drop = options.reduce((first,t) => Number(t.val) > Number(first.val) ? t : first);
-    return {source,drop,goOut:false};
 }
 
 function matchup(t) {
@@ -149,4 +137,4 @@ function recordDecision(db, tx, tableId, table, plays, state, level, continuatio
         drawn:plays.drawn || null, dropped:plays.dropped || null, winner:state.winner || null,
     });
 }
-module.exports = {chooseMove, basicMove, matchup, isClubGame, recordDecision};
+module.exports = {chooseMove, matchup, isClubGame, recordDecision};

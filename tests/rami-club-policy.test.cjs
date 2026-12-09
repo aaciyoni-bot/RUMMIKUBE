@@ -88,7 +88,14 @@ test("an owner can raise or lower the target and a deal keeps its initial diffic
     policy.remember(db,tx,"table",hand);
     await call("owner","setTarget",0);
     assert.equal((await policy.pick(db,tx,"table","first")).level,"advanced");
-    assert.equal((await policy.pick(db,tx,"table","second")).level,"basic");
+    for (const target of [0, 25, 70, 90, 99, 100]) {
+        await call("owner","setTarget",target);
+        const next = await policy.pick(db,tx,"table","second");
+        assert.equal(next.level,"advanced");
+        assert.equal(next.target,target);
+    }
+    docs.set("tables/table/server/clubPolicy",{deckKey:"old",target:70,level:"basic"});
+    assert.equal((await policy.pick(db,tx,"table","old")).level,"advanced");
 });
 test("the owner's breakdown preserves previous three-bot results and keeps smaller tables independent", async () => {
     const policy = require("../functions/ramiDifficulty");
@@ -97,7 +104,6 @@ test("the owner's breakdown preserves previous three-bot results and keeps small
     const db = {doc:() => ({get:async () => ({data:()=>data})})};
     const result = await policy.manage(db,{auth:{},data:{action:"getTarget"}},Error,()=>true);
     assert.deepEqual(result.groups,[{count:1,played:4,wins:2},{count:2,played:2,wins:1},{count:3,played:6,wins:4}]);
-    assert.equal(policy.chooseLevel({targetPct:99},0.999999),"advanced");
 });
 test("multi-human results stay with the original matchup through selection, reporting and settlement", async () => {
     const policy = require("../functions/ramiDifficulty");

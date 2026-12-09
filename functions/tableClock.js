@@ -139,7 +139,7 @@ function planClosedTurn(table, cards, reshuffles = 0, fullInfo = false, step = {
     if (fullInfo && state.turnPhase === "draw" && !state.deck.length) Closed.reshuffleIfNeeded(state);
     const policy = require("./ramiFullInfo");
     const saved = step.plannedId && hand.find(tile => tile.id === step.plannedId);
-    const known = saved ? {drop:saved} : fullInfo === "basic" ? policy.basicMove(state) : fullInfo ? policy.chooseMove(state) : null;
+    const known = saved ? {drop:saved} : fullInfo ? policy.chooseMove(state, fullInfo.target) : null;
     const ctx = {hand, discard:state.discard, players:Brain.publicHistory(table.players), me:uid, budgetMs:650};
     if (state.turnPhase === "draw") {
       const top = state.discard.at(-1);

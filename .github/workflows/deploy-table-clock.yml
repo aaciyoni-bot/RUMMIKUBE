@@ -60,6 +60,11 @@ jobs:
           git apply functions/tableClockWiring.patch
           node --test tests/money-flow.integration.cjs
           git apply -R functions/tableClockWiring.patch
+      - name: Deploy the redeal vote
+        if: ${{ contains(github.event.head_commit.message, '[fresh only]') || contains(github.event.head_commit.message, '[advanced turns]') }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: npx --yes firebase-tools deploy --only functions:ramiFreshSrv --project rummikube-5c138 --non-interactive
       - name: Deploy tile voting and automatic seating
         if: ${{ !contains(github.event.head_commit.message, '[clock only]') }}
         env:
@@ -71,7 +76,7 @@ jobs:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiForceMoveSrv --project rummikube-5c138 --non-interactive
       - name: Deploy regular closed table decision engine
-        if: ${{ contains(github.event.head_commit.message, '[brain]') }}
+        if: ${{ contains(github.event.head_commit.message, '[brain]') || contains(github.event.head_commit.message, '[advanced turns]') }}
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiBotStepSrv,functions:botTick --project rummikube-5c138 --non-interactive
@@ -113,18 +118,20 @@ jobs:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --only functions:ramiBotStepSrv,functions:botTick,functions:rummyMoveSrv,functions:rummyDrawSrv --project rummikube-5c138 --non-interactive
       - name: Prepare the isolated clock codebase
+        if: ${{ !contains(github.event.head_commit.message, '[fresh only]') }}
         run: |
           git apply functions/tableClockWiring.patch
           npm pkg set --prefix functions main=tableClockEntrypoint.js
           printf '%s\n' '{"functions":{"source":"functions","codebase":"table-clock"}}' > firebase.clock.json
           node -e 'if (Object.keys(require("./functions")).join(",") !== "rkTableClock") process.exit(1)'
       - name: Deploy scheduled clock
+        if: ${{ !contains(github.event.head_commit.message, '[fresh only]') }}
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: npx --yes firebase-tools deploy --config firebase.clock.json --only functions:table-clock --project rummikube-5c138 --non-interactive
   verify:
     needs: deploy
-    if: ${{ always() && (needs.deploy.result == 'success' || contains(github.event.head_commit.message, '[verify clock]')) }}
+    if: ${{ always() && !contains(github.event.head_commit.message, '[fresh only]') && (needs.deploy.result == 'success' || contains(github.event.head_commit.message, '[verify clock]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

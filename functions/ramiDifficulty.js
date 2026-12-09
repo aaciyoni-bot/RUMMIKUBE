@@ -1,6 +1,5 @@
 "use strict";
 
-const {randomInt} = require("node:crypto");
 const policyRef = db => db.doc("admin/ramiBotPolicy");
 const handRef = (db,id) => db.doc(`tables/${id}/server/clubPolicy`);
 
@@ -25,25 +24,13 @@ function view(data = {}) {
     return {target, ...totals(data), groups, matchups};
 }
 
-function chooseLevel(data, sample) {
-    const target = data.targetPct ?? 80;
-    if (target >= 99) return "advanced";
-    // Seed the two rates from independent difficulty benchmarks, with 20 games
-    // of prior weight so completed club games gradually replace the estimates.
-    const low = ((data.basicWins || 0)+20*.57)/((data.basicGames || 0)+20);
-    const high = ((data.advancedWins || 0)+20*.99)/((data.advancedGames || 0)+20);
-    const weight = Math.min(1, Math.max(0, (target/100-low)/Math.max(.05,high-low)));
-    return sample < weight ? "advanced" : "basic";
-}
-
 async function pick(db, tx, id, deckKey, {count,humans} = {count:3,humans:1}) {
     const ref = handRef(db,id);
     const previous = (await tx.get(ref)).data();
-    if (previous?.deckKey === deckKey) return previous;
+    if (previous?.deckKey === deckKey) return {...previous, level:"advanced"};
     const config = (await tx.get(policyRef(db))).data() || {};
     const target = view(config).target;
-    const level = chooseLevel({...stats(config,count,humans),targetPct:target}, randomInt(1000000)/1000000);
-    return {deckKey, target, level, count, humans};
+    return {deckKey, target, level:"advanced", count, humans};
 }
 
 function remember(db, tx, id, selected) {
@@ -80,4 +67,4 @@ async function manage(db, request, HttpsError, mayManage) {
     return view((await ref.get()).data());
 }
 
-module.exports = {pick,remember,previous,recordResult,manage,chooseLevel};
+module.exports = {pick,remember,previous,recordResult,manage};
