@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v267';
+        window.__APP_VER = 'v268';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -7773,24 +7773,25 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const isOwner = [ROLES.SUPER_ADMIN, ROLES.CLUB_OWNER].includes(user.role);
 
             const [assignFor, setAssignFor] = useState(null); // בקשה שממתינה לבחירת סוכן
-            const approveWith = async (memId, agent) => {
+            const [deciding, setDeciding] = useState('');
+            const decideRequest = async (member, decision, agent) => {
+                if (!member || deciding) return;
+                setDeciding(member.id);
                 try {
-                    const member=usersList.find(m=>m.id===memId);
-                    await window.fb.httpsCallable(window.fb.functions,'rkAccount')({op:'approve',uid:member.uid,agent:agent?.uid});
+                    const data = {op:'decideMembership', targetUid:member.uid, decision};
+                    if (agent) data.agentUid = agent.uid;
+                    await window.fb.httpsCallable(window.fb.functions,'rkCashierTransfer')(data);
                     setAssignFor(null);
-                    showToast(agent ? `השחקן אושר ושויך ל${agent.username}` : "השחקן אושר", "success");
-                } catch(e) { showToast("שגיאה באישור", "error"); }
+                    showToast(decision === 'reject' ? "הבקשה נדחתה" : agent ? `השחקן אושר ושויך ל${agent.username}` : "השחקן אושר", "success");
+                } catch(e) { showToast(fnErr(e), "error"); }
+                finally { setDeciding(''); }
             };
-            const handleApprove = async (uid) => {
-                const mem = usersList.find(x => x.id === uid);
-                // כבר משויך (הגיע עם קוד/קישור)? מאשרים ישר. אחרת - שואלים למי לשייך
-                if (mem && !mem.agentUid && agents.length > 0) { setAssignFor(mem); return; }
-                approveWith(uid, null);
+            const handleApprove = (member) => {
+                if (!member.agentUid && agents.length) { setAssignFor(member); return; }
+                decideRequest(member, 'approve');
             };
-            const handleReject = async (u) => {
-                if (!window.confirm(`לדחות את ${u.username}? הקלאב ייעלם מהמסך שלו. הוא יוכל לבקש שוב דרך מזהה הקלאב.`)) return;
-                try { await identity({op:'reject',uid:u.uid}); showToast("הבקשה נדחתה", "info"); }
-                catch(e) { showToast("שגיאה בדחייה", "error"); }
+            const handleReject = (member) => {
+                if (window.confirm(`לדחות את ${member.username}?`)) decideRequest(member, 'reject');
             };
             // מחיקת שחקן לצמיתות (בעלים/GOD) — מוחק חברות + מסמך-משתמש דרך Cloud Function.
             const deletePlayer = async (u) => {
@@ -7929,7 +7930,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             // סוכן רואה רק את המופנים שלו; בעלים/מנהל רואים הכל.
             // 'rejected' מסונן — אחרת דחוי חוזר לרשימת הממתינים לנצח.
             const canApproveAll = god || isSiteOwner(user) || clubSettings?.ownerUid===user.uid || isOwner || user.role === ROLES.MANAGER;
-            const pendingUsers = usersList.filter(u => u.status !== 'approved' && u.status !== 'rejected' && u.status !== 'banned' && !u.isBot)
+            const pendingUsers = usersList.filter(u => u.status === 'pending' && !u.isBot && !u.mergedInto)
                 .filter(u => canApproveAll || u.agentUid === user.uid);
             const agents = usersList.filter(u => u.status === 'approved' && u.role === ROLES.AGENT && !u.isBot);
             const agentName = (uid) => (usersList.find(x => x.uid === uid) || {}).username || '';
@@ -8159,8 +8160,8 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                             </div>
                                         </div>
                                         <div className="flex gap-2 shrink-0">
-                                            <button onClick={()=>handleApprove(u.id)} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-4 py-2 rounded-xl font-bold text-sm shadow-lg"><i className="fa-solid fa-check ml-1"></i>אשר</button>
-                                            <button onClick={()=>handleReject(u)} className="bg-slate-800 hover:bg-rose-900 text-slate-300 w-10 rounded-xl font-bold text-sm border border-white/10"><i className="fa-solid fa-xmark"></i></button>
+                                            <button disabled={!!deciding} onClick={()=>handleApprove(u)} className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 text-white px-4 py-2 rounded-xl font-bold text-sm shadow-lg"><i className="fa-solid fa-check ml-1"></i>אשר</button>
+                                            <button disabled={!!deciding} onClick={()=>handleReject(u)} className="bg-slate-800 hover:bg-rose-900 text-slate-300 w-10 rounded-xl font-bold text-sm border border-white/10"><i className="fa-solid fa-xmark"></i></button>
                                         </div>
                                     </div>
                                 ))}
@@ -8177,14 +8178,14 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                                     <p className="text-slate-400 text-xs font-bold mb-4">השחקן הגיע בלי קוד סוכן - בחר שיוך או אשר בלי</p>
                                     <div className="flex flex-col gap-2 mb-3 max-h-60 overflow-y-auto">
                                         {agents.map(a => (
-                                            <button key={a.id} onClick={() => approveWith(assignFor.id, a)} className="flex items-center gap-3 bg-slate-950/70 hover:bg-purple-900/40 border border-purple-500/25 hover:border-purple-400/60 rounded-2xl p-3 transition-colors">
+                                            <button key={a.id} disabled={!!deciding} onClick={() => decideRequest(assignFor, 'approve', a)} className="flex items-center gap-3 bg-slate-950/70 hover:bg-purple-900/40 border border-purple-500/25 hover:border-purple-400/60 rounded-2xl p-3 transition-colors">
                                                 <img src={avatarUrl({ ...a, uid: a.uid })} className="w-9 h-9 rounded-full bg-slate-800" />
                                                 <span className="text-white font-black text-sm flex-1 text-right truncate">{a.username}</span>
                                                 <span className="text-purple-300 text-[10px] font-black" dir="ltr">{Number(a.agentSharePct) || 50}%</span>
                                             </button>
                                         ))}
                                     </div>
-                                    <button onClick={() => approveWith(assignFor.id, null)} className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-3 rounded-xl font-bold border border-white/10 mb-2">אשר ללא שיוך סוכן</button>
+                                    <button disabled={!!deciding} onClick={() => decideRequest(assignFor, 'approve')} className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-3 rounded-xl font-bold border border-white/10 mb-2">אשר ללא שיוך סוכן</button>
                                     <button onClick={() => setAssignFor(null)} className="text-slate-500 hover:text-white underline text-xs font-bold">ביטול</button>
                                 </div>
                             </div>
