@@ -127,3 +127,25 @@ test("multi-human results stay with the original matchup through selection, repo
         }
     }
 });
+
+test("at every configured strength the bot leaves a covered winning tile out of reach", () => {
+    const table = nearFinish("0:1 0:2 0:3 1:4 1:5 1:6 1:7 2:8 2:9 2:10 3:2 3:3 3:4 0:13","1:12");
+    table.players.b = {cards:table.players.a.cards, isBot:false};
+    function drawFace(color, value) {
+        const index = table.deck.findIndex(t => t.color === Brain.COLORS[color] && t.val === value);
+        assert.ok(index >= 0);
+        return table.deck.splice(index, 1)[0];
+    }
+    const winning = drawFace(3,5), cover = drawFace(2,13);
+    const faces = [[0,2],[1,7],[2,5],[3,10],[0,11],[1,3],[2,4],[3,9],[0,8],[1,12],[2,10],[3,2],[0,6],[1,1]];
+    table.players.a.cards = faces.map(([color,value])=>drawFace(color,value));
+    table.deck.push(winning,cover);
+    table.turnPhase = "draw";
+    assert.ok(Brain.goOutTile([...table.players.b.cards,winning]));
+    assert.equal(Brain.goOutTile([...table.players.b.cards,cover]),null);
+    for (const target of [0,70,90,99,100]) {
+        const {plays} = Clock.planClosedTurn(table,table.players.a.cards,0,{level:"advanced",target});
+        assert.equal(plays.source,"discard");
+        assert.equal(Brain.goOutTile([...table.players.b.cards,plays.dropped]),null);
+    }
+});
