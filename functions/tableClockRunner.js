@@ -2,7 +2,7 @@
 
 const TableClock = require("./tableClock");
 const {isVoteResult, VOTE_MS} = require("./tableClockRematch");
-const {canAutoFill} = require("./tableClockAutoBots");
+const {canAutoFill, trainingRestartDue} = require("./tableClockAutoBots");
 const RUMMY_ENGINE = require("./rummyEngine");
 const RAMI_ENGINE = require("./ramiEngine");
 const {setTimeout: waitForSweep} = require("node:timers/promises");
@@ -139,6 +139,8 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
         const table = doc.data();
         if (skipped.has(doc.id)) return [];
         if (autoFill && canAutoFill(table)) return [{doc, table, due:now, fill:true}];
+        const restart=autoFill?.renewTraining ? trainingRestartDue(table) : null;
+        if (restart!==null) return [{doc,table,due:restart,training:true}];
         if (advanceRematch && isVoteResult(table)) {
           const endedAt = table.lastResults.endedAt;
           const next = table.ramiRematch?.round === endedAt ? table.ramiRematch.nextUpdateAt : null;
@@ -155,6 +157,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
       const due = tasks.filter(task => task.due <= now).sort((a,b) => a.due - b.due);
       for (let i = 0; i < due.length && Date.now() < end; i += 8) {
         const results = await Promise.allSettled(due.slice(i,i+8).map(task => {
+          if (task.training) return autoFill.renewTraining(task.doc.ref,task.table);
           if (task.fill) return autoFill.fill(task.doc.ref, loadBots);
           if (task.rematch) return advanceRematch(task.doc.ref, task.table);
           return advanceClockTable(task.doc.ref, task.table);
@@ -168,7 +171,7 @@ function createTableClock({db, readHands, hydratePlayers, writeHand, validateGro
           }
           if (kind) totals[kind] = (totals[kind] || 0) + 1;
           if (kind === "failed" || (typeof kind === "string" && kind.startsWith("invalid"))) skipped.add(due[i+index].doc.id);
-          else if (kind && !due[i+index].rematch && !due[i+index].fill) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
+          else if (kind && !due[i+index].rematch && !due[i+index].fill && !due[i+index].training) oldestAdvancedSeconds = Math.max(oldestAdvancedSeconds, Math.floor((now - due[i+index].table.turnStartedAt) / 1000));
         });
       }
       // Wake at the next known action, including the second half of a closed turn.

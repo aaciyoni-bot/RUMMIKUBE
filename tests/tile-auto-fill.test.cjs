@@ -79,3 +79,33 @@ test("empty tables, full tables and tournaments do not get automatic players",()
   assert.equal(canAutoFill({...table,tournamentId:"tour"}),false);
   assert.equal(canAutoFill({...table,players:{a:{},b:{},c:{}}}),false);
 });
+
+const {trainingRestartDue}=require('../functions/tableClockAutoBots');
+for(const type of ['rami','rummikub'])test(`four-bot ${type} training restarts only the ended round, without wallet writes`,async()=>{
+  const players=Object.fromEntries(['a','b','c','d'].map(id=>[id,{username:id,isBot:true,cards:[{id:'old'}],missed:2}]));
+  const bank=Object.fromEntries(Object.keys(players).map(id=>[id,10]));
+  const path='tables/training'; let time=5000;
+  const initial={type,clubId:'main',phase:'showdown',maxPlayers:4,botTable:true,botKind:'bots',players,bank,minBuyIn:10,lastResults:{endedAt:1000},freshRequestIds:['old']};
+  const values=new Map([[path,initial],...Object.keys(players).map(id=>['users/'+id,{isBot:true}])]);
+  const writes=[]; const ref=path=>({path,id:path.split('/').at(-1)});
+  const db={doc:ref,runTransaction:async f=>f({get:async r=>({exists:values.has(r.path),data:()=>values.get(r.path)}),update:(r,v)=>{writes.push(r.path);values.set(r.path,{...values.get(r.path),...v});}})};
+  const deal=(lineup,bank)=>({phase:'playing',players:Object.fromEntries(Object.keys(lineup).map(id=>[id,{...lineup[id],cards:[{id:'new-'+id}],stack:bank[id]}])),lastResults:null});
+  const clock=createTileAutoFill({db,now:()=>time,ramiDeal:deal,dealFields:deal,dealSplit:(_tx,_id,fields)=>fields,round2:x=>x,HttpsError:Error});
+  assert.equal(trainingRestartDue(initial),5000);
+  assert.equal(trainingRestartDue({...initial,botTable:false}),null);
+  assert.equal(trainingRestartDue({...initial,tournamentId:'t'}),null);
+  assert.equal(trainingRestartDue({...initial,players:{...players,a:{isBot:false}}}),null);
+  assert.equal(trainingRestartDue({...initial,bank:{...bank,human:10}}),null);
+  time=4999;assert.equal(await clock.renewTraining(ref(path),initial),null);
+  time=5000;values.set('users/a',{isBot:false});assert.equal(await clock.renewTraining(ref(path),initial),null);
+  values.set('users/a',{isBot:true});assert.equal(await clock.renewTraining(ref(path),{...initial,lastResults:{endedAt:999}}),null);
+  assert.equal(await clock.renewTraining(ref(path),initial),'training-restarted');
+  const renewed=values.get(path);assert.equal(renewed.phase,'playing');assert.deepEqual(renewed.freshRequestIds,[]);
+  assert.ok(Object.values(renewed.players).every(p=>p.cards[0].id.startsWith('new-')));
+  assert.deepEqual(writes,[path]);assert.equal(await clock.renewTraining(ref(path),initial),null);
+  const waiting={...initial,phase:'waiting',botTable:false};
+  await db.runTransaction(async tx=>{
+    assert.deepEqual(await clock.markTraining(tx,waiting,players,bank),{botTable:true,botKind:'bots',botRun:true});
+    values.set('users/b',{isBot:false});assert.deepEqual(await clock.markTraining(tx,waiting,players,bank),{});
+  });
+});

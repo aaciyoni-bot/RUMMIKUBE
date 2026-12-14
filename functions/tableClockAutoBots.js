@@ -2,6 +2,19 @@
 
 const FIRST_FILL_MS = 20_000;
 const NEXT_FILL_MS = 5_000;
+const TRAINING_RESTART_MS = 4_000;
+function fourBotRoster(players, bank, capacity) {
+  const seats=Object.keys(players || {});
+  return Number(capacity) === 4 && seats.length === 4 && Object.keys(bank || {}).length === 4 &&
+    seats.every(uid => uid !== "bot_bank" && players[uid]?.isBot === true && !players[uid].out && Object.hasOwn(bank || {},uid));
+}
+function trainingRestartDue(table) {
+  if (!table || table.clubId !== "main" || table.tournamentId || !["rami","rummikub"].includes(table.type) ||
+      table.botTable !== true || table.botKind !== "bots" || table.phase !== "showdown" ||
+      !fourBotRoster(table.players,table.bank,table.maxPlayers)) return null;
+  const ended=Number(table.lastResults?.endedAt);
+  return Number.isSafeInteger(ended)&&ended>0 ? ended+TRAINING_RESTART_MS : null;
+}
 
 function canAutoFill(table) {
   if (!table || table.phase !== "waiting" || table.tournamentId ||
@@ -55,6 +68,37 @@ function createTileAutoFill({db, ramiDeal, dealFields, dealSplit, round2, canSet
     });
   }
 
+  // An ordinary table is promoted to practice only when an authorized manual bot addition fills all
+  // four seats. Confirm the bot identities against the server-owned profiles, not the table fields.
+  async function markTraining(tx, table, players, bank) {
+    if (table.clubId !== "main" || table.tournamentId || table.phase !== "waiting" ||
+        !["rami","rummikub"].includes(table.type) || !fourBotRoster(players,bank,table.maxPlayers)) return {};
+    const profiles=await Promise.all(Object.keys(players).map(uid=>tx.get(db.doc(`users/${uid}`))));
+    if (!profiles.every(s=>s.exists && s.data().isBot===true)) return {};
+    return {botTable:true,botKind:"bots",botRun:true};
+  }
+  async function renewTraining(ref, expected) {
+    return db.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      if (!snap.exists) return null;
+      const table=snap.data(), due=trainingRestartDue(table);
+      if (due===null || due>now() || table.lastResults.endedAt!==expected?.lastResults?.endedAt) return null;
+      const seats=Object.keys(table.players);
+      const profiles=await Promise.all(seats.map(uid=>tx.get(db.doc(`users/${uid}`))));
+      if (!profiles.every(s=>s.exists&&s.data().isBot===true)) return null;
+      // These are table-local practice chips. Never debit player wallets, owner funds or rake.
+      const buyIn=round2(Number(table.minBuyIn)||1);
+      const base=table.type==="rami"?round2(Math.max(buyIn*25,2500)):Math.max(buyIn,1);
+      const bank=Object.fromEntries(seats.map(uid=>[uid,base]));
+      const players=Object.fromEntries(seats.map(uid=>[uid,{username:table.players[uid].username,isBot:true,cards:[],stack:bank[uid],missed:0,hasDropped:false}]));
+      const dealt=table.type==="rami"?ramiDeal(players,bank,table.timeBank,table.timeBankUses):dealFields(players,bank);
+      tx.update(ref,{...dealSplit(tx,ref.id,dealt,table.srvAuth),bank,botTable:true,botKind:"bots",botRun:true,
+        clockClosedStock:null,clockEmptyPasses:null,botDrewAt:null,settlePending:null,ramiRematch:null,
+        freshReq:null,freshMult:1,freshRequestIds:[],openFinish:null});
+      return "training-restarted";
+    });
+  }
+
   function botPool() {
     let snapshot;
     return () => {
@@ -64,7 +108,7 @@ function createTileAutoFill({db, ramiDeal, dealFields, dealSplit, round2, canSet
     };
   }
 
-  return {setEnabled, fill, botPool};
+  return {setEnabled, fill, botPool, markTraining, renewTraining};
 }
 
-module.exports = {canAutoFill, createTileAutoFill};
+module.exports = {canAutoFill, createTileAutoFill, fourBotRoster, trainingRestartDue};

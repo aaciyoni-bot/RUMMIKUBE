@@ -1,0 +1,49 @@
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -1590,7 +1590,7 @@
+     const botStack = round2(Math.max(buyIn * 25, 2500));
+     const players = {...(t.players || {}), [bot.id]: {username: botName, cards: [], stack: botStack, isBot: true, missed: 0}};
+     const bank = {...(t.bank || {}), [bot.id]: botStack};
+-    if (Object.keys(players).length === max) { tx.update(tRef0, {...dealSplit(tx, tableId, ramiDeal(players, bank, t.timeBank, t.timeBankUses), t.srvAuth), bank}); return true; }
++    if (Object.keys(players).length === max) { const training=await autoFill.markTraining(tx,t,players,bank); tx.update(tRef0, {...dealSplit(tx, tableId, ramiDeal(players, bank, t.timeBank, t.timeBankUses), t.srvAuth), bank, ...training}); return true; }
+     tx.update(tRef0, {players, bank});
+     return false;
+   });
+@@ -1624,7 +1624,7 @@
+     const buyIn = round2(Number(t.minBuyIn) || 0);
+     const players = {...(t.players || {}), [bot.id]: {username: botName, cards: [], hasDropped: false, missed: 0, stack: buyIn, isBot: true}};
+     const bank = {...(t.bank || {}), [bot.id]: buyIn};
+-    if (Object.keys(players).length === max) { tx.update(tRef0, {...dealSplit(tx, tableId, dealFields(players, bank), t.srvAuth), bank}); return true; }
++    if (Object.keys(players).length === max) { const training=await autoFill.markTraining(tx,t,players,bank); tx.update(tRef0, {...dealSplit(tx, tableId, dealFields(players, bank), t.srvAuth), bank, ...training}); return true; }
+     tx.update(tRef0, {players, bank});
+     return false;
+   });
+@@ -2260,6 +2260,8 @@
+ exports.ramiOpenBotTable = onCall(async (request) => {
+   requireBotManagement(request.auth);
+   const kind = ((request.data && request.data.kind) || "full");
++  const game = request.data?.game === "rummikub" ? "rummikub" : "rami";
++  if (game === "rummikub" && kind !== "bots") throw new HttpsError("invalid-argument", "שולחן אימון מלא בלבד");
+   const buyIn = round2(Math.max(1, Number(request.data && request.data.buyIn) || 100));
+   const maxPlayers = 4;
+   const botCount = kind === "bots" ? 4 : kind === "half" ? 2 : 3;
+@@ -2273,8 +2275,8 @@
+   chosen.forEach((b, i) => { const nm = names[i] || b.username || "בוט"; players[b.id] = {username: nm, cards: [], stack: botStack, isBot: true, missed: 0}; bank[b.id] = botStack; });
+   // מעדכנים גם את שם-המשתמש של הבוט (כדי שגם בלוח-המובילים יופיע עברית)
+   try { await Promise.all(chosen.map((b, i) => names[i] ? db.doc(`users/${b.id}`).update({username: names[i]}).catch(() => {}) : null)); } catch (e) { /* */ }
+-  const base = {type: "rami", clubId: "main", maxPlayers, minBuyIn: buyIn, stakes: buyIn, turnSeconds: 40, timeBank: 0, timeBankUses: 0, rakeMode: "pct", rakePct: null, rakeFee: 0, freshMult: 1, freshReq: null, winner: null, lastResults: null, chat: [], createdAt: Date.now(), botTable: true, botKind: kind, botRotateAt: Date.now() + BOT_ROTATE_MS, botRotateSeed: 0, players, bank};
+-  const doc = kind === "bots" ? {...base, ...ramiDeal(players, bank, 0, 0), bank, botRun: true} : {...base, deck: [], discard: [], phase: "waiting", currentTurn: null, turnPhase: "draw", drawnThisTurn: false};
++  const base = {type: game, clubId: "main", maxPlayers, minBuyIn: buyIn, stakes: buyIn, turnSeconds: 40, timeBank: 0, timeBankUses: 0, rakeMode: "pct", rakePct: null, rakeFee: 0, freshMult: 1, freshReq: null, winner: null, lastResults: null, chat: [], createdAt: Date.now(), botTable: true, botKind: kind, botRotateAt: Date.now() + BOT_ROTATE_MS, botRotateSeed: 0, players, bank};
++  const doc = kind === "bots" ? {...base, ...(game==="rami"?ramiDeal(players, bank, 0, 0):dealFields(players,bank)), bank, botRun: true} : {...base, deck: [], discard: [], phase: "waiting", currentTurn: null, turnPhase: "draw", drawnThisTurn: false};
+   const ref = await db.collection("tables").add(doc);
+   return {ok: true, tableId: ref.id, kind, bots: botCount};
+ });
+@@ -2301,7 +2303,7 @@
+       // שולחן 'full'/'half' שנשאר בלי אף אדם → חוזר ל'ממתין' (שחקן חדש יוכל לשבת ולהתחיל)
+       if (!hasHuman && (t.botKind === "full" || t.botKind === "half")) { await botResetWaitingTx(t.id); acted++; continue; }
+       if (t.phase === "playing" && !hasHuman) { const p = (t.players || {})[t.currentTurn]; if (p && p.isBot && (now >= require("./botPace").due(t))) { await botStepTx(t.id); acted++; } continue; }
+-      if (t.phase === "showdown" && !hasHuman) { const endedAt = (t.lastResults && t.lastResults.endedAt) || 0; if (now - endedAt > 4000) { await botRedealTx(t.id); acted++; } }
++      if (t.phase === "showdown" && !hasHuman && t.botKind === "bots") { const endedAt = (t.lastResults && t.lastResults.endedAt) || 0; if (now - endedAt > 4000) { if (await autoFill.renewTraining(db.doc(`tables/${t.id}`),t)) acted++; } }
+     } catch (e) { /* */ }
+   }
+   return {ok: true, acted, tables: tables.length};
