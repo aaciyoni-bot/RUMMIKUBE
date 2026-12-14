@@ -10,7 +10,8 @@ const {createRoot} = require('react-dom/client');
 
 const html = fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');
 const extract = (start,end) => html.slice(html.indexOf(start),html.indexOf(end));
-const view = extract('        const activeTileTables','        function RackHome');
+const view = extract('        const isBotOnlyTable','        function RackHome');
+const listView = extract('        function rackAmount','        function RackListHead') + extract('        function RackTableRow','        function canOpenManagement');
 const closed = extract('        function RamiPlayerSeat','        function RamiShelfRack');
 const history = extract('        function recentRamiThrows','        function advanceRamiThrow');
 const w = new JSDOM('<main id="root"></main>', {runScripts:'outside-only',pretendToBeVisual:true}).window;
@@ -28,7 +29,11 @@ w.eval(babel.transformSync(`
     ${history}
     ${closed}
     ${view}
+    const tableCode=id=>id;
+    ${listView}
     window.view = TileTableSpectator;
+    window.activeTables=activeTileTables;
+    window.ActiveList=RackActiveTables;
 `,{plugins:[require('@babel/plugin-transform-react-jsx')]}).code);
 
 const tile = (id,val) => ({id,val,color:'#3b82f6'});
@@ -75,7 +80,18 @@ const render = table => React.act(()=>root.render(React.createElement(w.view,{ke
     assert.equal(el('[data-test-tile="9"]'),null,'a legacy draft is not a completed meld');
     await render({...open,board:[...open.board,{id:'new-meld',x:5,y:60,tiles:[tile('a',8),tile('b',9),tile('c',10)]}]});
     assert.equal(w.document.querySelectorAll('.board-group').length,2);
-    console.log('PASS: spectator reuses both table designs, shows live public actions and keeps both racks hidden');
+    const make=(type,i)=>({type,docId:type+'-'+i,createdAt:i,phase:'playing',maxPlayers:4,players:{a:{isBot:true},b:{isBot:true},c:{isBot:true},d:{isBot:true}}});
+    const sessions=[...Array.from({length:12},(_,i)=>make('rami',i)),...Array.from({length:13},(_,i)=>make('rummikub',i))];
+    sessions[0]={...sessions[0],botTable:true,botKind:'bots',phase:'showdown'};
+    let watch;
+    const list=game=>React.act(()=>root.render(React.createElement(w.ActiveList,{game,tables:w.activeTables(sessions),fee:10,onWatch:id=>watch=id})));
+    await list();assert.equal(w.document.querySelectorAll('#playing-rami + ul li').length,10);
+    assert.equal(w.document.querySelectorAll('#playing-rummikub + ul li').length,10);
+    assert.match(w.document.querySelector('#root').textContent,/משחק אימון אוטומטי · סבב חדש/);
+    await React.act(()=>el('#playing-rami + ul li button').click());assert.equal(watch,'rami-0');
+    sessions[0].botTable=false;await list();assert.ok(Array.from(w.document.querySelectorAll('bdi'),e=>e.textContent).includes('rami-10'));
+    await list('rummikub');assert.equal(w.document.querySelectorAll('.rk-table-grid li').length,10);
+    console.log('PASS: spectator and up to ten actual sessions per game, including labeled continuing bot training');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     await React.act(()=>root.unmount());
     w.close();

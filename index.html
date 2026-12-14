@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v271';
+        window.__APP_VER = 'v272';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4723,8 +4723,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 <footer>{[['sets','777 · קבוצות'],['runs','789 · רצפים'],['draw','משוך אבן'],['finish','סיים תור']].filter(([cmd])=>!closed||cmd!=='sets').map(([cmd,name])=><button type="button" key={cmd} disabled={step.cmd!==cmd} onClick={()=>command(cmd)}>{name}</button>)}</footer></>}
             </section>;
         }
-        const activeTileTables = tables => tables.filter(t => t.phase === 'playing')
+        const isBotOnlyTable = table => { const seated=Object.values(table.players || {}).filter(p=>p&&!p.out); return seated.length>=2 && seated.every(p=>p.isBot===true); };
+        const isContinuingTrainingTable = table => table.botTable===true && table.botKind==='bots' && isBotOnlyTable(table);
+        const activeTileTables = tables => tables.filter(t => t.phase === 'playing' || (t.phase==='showdown' && isContinuingTrainingTable(t)))
             .sort((a,b) => (a.createdAt || 0) - (b.createdAt || 0));
+        const activeTileTablesByMode = (tables,game) => tables.filter(t=>t.type===game).slice(0,10);
 
         function TileTableSpectator({table,onExit}) {
             const title = useRef(null);
@@ -4878,23 +4881,25 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <header className="rk-ui rk-list-head" dir="rtl"><button type="button" className="rk-back" onClick={onBack}>חזרה ללובי</button><div className="rk-list-title"><div><RackBrand inline/><h1>{game==='rami'?'שולחנות רמי':'שולחנות רמי הורדות'}</h1></div><RackMotif game={game}/></div>
                 {onResume && <button type="button" className="rk-btn rk-cyan" onClick={onResume}>חזרה לשולחן שלי</button>}
                 {onCreate && <button className="rk-btn rk-cyan rk-create" onClick={onCreate}>＋ שולחן חדש</button>}
-                {onBots && <section className="rk-bot-tables"><h2>שולחנות אימון</h2><div>{[['bots','שולחן מאויש','ארבעה מקומות מאוישים'],['full','שלושה מקומות מאוישים','מקום אחד פנוי'],['half','שני מקומות מאוישים','שני מקומות פנויים']].map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}>{a}<br/>{b}</button>)}</div></section>}</header>;
+                {onBots && <section className="rk-bot-tables"><h2>שולחנות אימון</h2><div>{(game==='rummikub'?[['bots','שולחן אימון','ארבעה בוטים']]:[['bots','שולחן אימון','ארבעה בוטים'],['full','שלושה בוטים','מקום אחד פנוי'],['half','שני בוטים','שני מקומות פנויים']]).map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}>{a}<br/>{b}</button>)}</div></section>}</header>;
         }
         function RackTableRow({table,game,fee,mine,onJoin,onDelete}){
             const seats=Object.values(table.players || {}).filter(p=>p&&!p.out).length,cap=Number(table.maxPlayers)||4;
+            const training=isBotOnlyTable(table); const restarting=table.phase==='showdown'&&isContinuingTrainingTable(table);
             const charge=game==='rami'?(table.rakeMode==='flat'?rackAmount(table.rakeFee)+' נק׳ עמלה':(table.rakePct ?? fee)+'% עמלה'):rackAmount(table.stakes)+' נק׳ לכל נקודה';
             return <div className="rk-ui rk-row" dir="rtl"><button className="rk-surface rk-table-link" type="button" onClick={onJoin}>
-                <RackMotif game={game}/><span className="rk-table-info"><span>{game==='rami'?'רמי':'רמי הורדות'} {table.phase==='playing' && <bdi dir="ltr">{tableCode(table.docId)}</bdi>}</span><strong>{rackAmount(table.minBuyIn)} <small>נק׳</small></strong><small>{charge}{mine?' · המקום שלך':table.phase==='playing'?' · לצפייה':''}</small></span>
+                <RackMotif game={game}/><span className="rk-table-info"><span>{game==='rami'?'רמי':'רמי הורדות'} {(table.phase==='playing'||restarting) && <bdi dir="ltr">{tableCode(table.docId)}</bdi>}</span><strong>{rackAmount(table.minBuyIn)} <small>נק׳</small></strong><small>{training?'משחק אימון אוטומטי':charge}{mine?' · המקום שלך':restarting?' · סבב חדש':table.phase==='playing'?' · לצפייה':''}</small></span>
                 <span className={'rk-ring'+(seats===cap?' full':'')} style={{'--occupied':Math.min(100,100*seats/cap)+'%'}} aria-label={seats+' מתוך '+cap+' מקומות תפוסים'}><b>{seats}/{cap}</b></span>
             </button>
                 {onDelete && <button type="button" className="rk-close-table" onClick={onDelete}>סגירת שולחן</button>}</div>;
         }
         function RackActiveTables({tables,game,fee,onWatch,onClose}) {
-            const playing = game ? tables.filter(t=>t.type===game) : tables.slice(0, 10);
-            const headingId = 'playing-' + (game || 'lobby');
+            if (!game) return <>{['rami','rummikub'].map(mode=><RackActiveTables key={mode} tables={tables} game={mode} fee={fee} onWatch={onWatch} onClose={onClose}/>)}</>;
+            const playing = activeTileTablesByMode(tables,game);
+            const headingId = 'playing-' + game;
             if (!playing.length) return null;
             return <section className="rk-active-tables" aria-labelledby={headingId} dir="rtl">
-                <h2 id={headingId}>שולחנות פעילים</h2>
+                <h2 id={headingId}>{game==='rami'?'רמי':'רמי הורדות'} · שולחנות פעילים ({playing.length})</h2>
                 <ul className="rk-table-grid">{playing.map(t=><li key={t.docId}><RackTableRow table={t} game={t.type} fee={fee} onJoin={()=>onWatch(t.docId)} onDelete={onClose && !t.tournamentId ? ()=>onClose([t]) : null}/></li>)}</ul>
             </section>;
         }
@@ -6213,11 +6218,11 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [ratab, setRatab] = useState('all'); // סינון שולחנות הרמי לפי גודל
             const [showCreateRami, setShowCreateRami] = useState(false);
             const [botTblBusy, setBotTblBusy] = useState(false);
-            const openBotTable = async (kind) => {
+            const openBotTable = async (kind,game='rami') => {
                 if (botTblBusy || !canManageBots(user)) return; setBotTblBusy(true);
                 try {
-                    const bi = Math.max(1, round2(Number(ramiOpts.buyIn) || 100));
-                    await window.fb.httpsCallable(window.fb.functions, 'ramiOpenBotTable')({ kind, buyIn: bi });
+                    const bi = Math.max(1, round2(Number(game==='rummikub'?newTableOptions.buyIn:ramiOpts.buyIn) || 100));
+                    await window.fb.httpsCallable(window.fb.functions, 'ramiOpenBotTable')({ kind, game, buyIn: bi });
                     showToast(kind === 'bots' ? 'שולחן האימון נפתח' : kind === 'full' ? 'נפתח שולחן עם מקום פנוי אחד' : 'נפתח שולחן עם שני מקומות פנויים', 'success');
                 } catch (e) { showToast(fnErr(e), 'error'); }
                 finally { setBotTblBusy(false); }
@@ -6990,7 +6995,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                         {/* מתג בין המשחקים החיים: רמיקוב / רמי */}
                         {browsing && tab === 'rummikub' && (
                             <div className="rk-open-directory animate-fade-in"><section className="rk-directory-tables">
-                                <RackListHead game="rummikub" onResume={myTileTable?()=>resumeTile(myTileTable):undefined} onBack={()=>setBrowsing(false)} onCreate={canManageGame(user,'rummikub')?()=>setShowCreateRummy(v=>!v):null}/>
+                                <RackListHead game="rummikub" onResume={myTileTable?()=>resumeTile(myTileTable):undefined} onBack={()=>setBrowsing(false)} onCreate={canManageGame(user,'rummikub')?()=>setShowCreateRummy(v=>!v):null} onBots={canManageBots(user)?kind=>openBotTable(kind,'rummikub'):null} busy={botTblBusy}/>
                                 {showCreateRummy && (
                                     <div className="glass-panel p-6 rounded-2xl mb-6 border border-emerald-500/30 animate-pop-in">
                                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
