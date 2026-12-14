@@ -1019,7 +1019,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
 <script src="assets/js/table-orientation.js?v=219"></script>
 <script src="assets/js/design-preview.js?v=207"></script>
 <link rel="stylesheet" href="assets/css/design-preview.css?v=212">
-<link rel="stylesheet" href="assets/css/club-blue.css?v=270">
+<link rel="stylesheet" href="assets/css/club-blue.css?v=274">
 <style>
 .rk-lobby-nav{display:flex;align-items:flex-start;gap:8px;flex:none;padding:2px max(8px,env(safe-area-inset-right)) 2px max(8px,env(safe-area-inset-left));position:relative;z-index:50;background:#102b29;color:#fff}
 .rk-lobby-link{display:inline-flex;gap:7px;align-items:center;flex:none;min-height:36px;padding:2px 12px;border:1px solid #82aaaa;border-radius:9px;background:#143b38;color:#fff;font:700 14px/1.2 system-ui}
@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v273';
+        window.__APP_VER = 'v274';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4819,7 +4819,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
         }
 
         function RackHome({user,onDemo,tables,activeTables=[],mine,avatar,version,level,onGame,onResume,showToast,children}){
-            const seats=tables.reduce((n,t)=>n+Object.keys(t.players || {}).length,0);
+            const seats=new Set(tables.flatMap(t=>Object.entries(t.players || {}).filter(([,p])=>p&&!p.out&&p.isBot!==true).map(([uid])=>uid))).size;
             const seenKey='rk-first-lesson-v1:'+user.uid;
             const [lesson,setLesson]=useState(()=>{
                 if(mine || !user.uid || user.deviceGuest || Number(user.stats?.gamesPlayed)>0 || user.guidedLessonSeen)return null;
@@ -4852,7 +4852,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 {onDemo && <button type="button" className="rk-demo-entry" onClick={onDemo}>משחקי דמו</button>}
                 <dl className="rk-facts">
                     <div className="rk-surface"><dt>שולחנות פנויים</dt><dd>{tables.length}</dd></div>
-                    <div className="rk-surface"><dt>מקומות תפוסים</dt><dd>{seats}</dd></div>
+                    <div className="rk-surface"><dt>שחקנים בשולחנות פנויים</dt><dd>{seats}</dd></div>
                     <div className="rk-surface">
                         <dt>מזהה שחקן</dt>
                         <dd className="rk-player-id-value" dir="ltr">
@@ -4881,15 +4881,15 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return <header className="rk-ui rk-list-head" dir="rtl"><button type="button" className="rk-back" onClick={onBack}>חזרה ללובי</button><div className="rk-list-title"><div><RackBrand inline/><h1>{game==='rami'?'שולחנות רמי':'שולחנות רמי הורדות'}</h1></div><RackMotif game={game}/></div>
                 {onResume && <button type="button" className="rk-btn rk-cyan" onClick={onResume}>חזרה לשולחן שלי</button>}
                 {onCreate && <button className="rk-btn rk-cyan rk-create" onClick={onCreate}>＋ שולחן חדש</button>}
-                {onBots && <section className="rk-bot-tables"><h2>שולחנות בוטים</h2><div>{(game==='rummikub'?[['bots','שולחן בוטים','ארבעה בוטים']]:[['bots','שולחן בוטים','ארבעה בוטים'],['full','שלושה בוטים','מקום אחד פנוי'],['half','שני בוטים','שני מקומות פנויים']]).map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}>{a}<br/>{b}</button>)}</div></section>}</header>;
+                {onBots && <section className="rk-bot-tables"><h2>פתיחת שולחנות נוספים</h2><div>{(game==='rummikub'?[['bots','שולחן לצפייה','סבבים רציפים']]:[['bots','שולחן לצפייה','סבבים רציפים'],['full','שולחן פתוח','מקום אחד פנוי'],['half','שולחן פתוח','שני מקומות פנויים']]).map(([kind,a,b])=><button className="rk-btn" key={kind} disabled={busy} onClick={()=>onBots(kind)}>{a}<br/>{b}</button>)}</div></section>}</header>;
         }
-        function RackTableRow({table,game,fee,mine,onJoin,onDelete}){
+        function RackTableRow({table,game,fee,mine,onJoin,onDelete,watchOnly=false}){
             const seats=Object.values(table.players || {}).filter(p=>p&&!p.out).length,cap=Number(table.maxPlayers)||4;
             const training=isBotOnlyTable(table); const restarting=table.phase==='showdown'&&isContinuingTrainingTable(table);
             const charge=game==='rami'?(table.rakeMode==='flat'?rackAmount(table.rakeFee)+' נק׳ עמלה':(table.rakePct ?? fee)+'% עמלה'):rackAmount(table.stakes)+' נק׳ לכל נקודה';
             return <div className="rk-ui rk-row" dir="rtl"><button className="rk-surface rk-table-link" type="button" onClick={onJoin}>
-                <RackMotif game={game}/><span className="rk-table-info"><span>{game==='rami'?'רמי':'רמי הורדות'} {(table.phase==='playing'||restarting) && <bdi dir="ltr">{tableCode(table.docId)}</bdi>}</span><strong>{rackAmount(table.minBuyIn)} <small>נק׳</small></strong><small>{training?`${seats} בוטים`:charge}{mine?' · המקום שלך':restarting?' · סבב חדש':table.phase==='playing'?' · לצפייה':''}</small></span>
-                <span className={'rk-ring'+(seats===cap?' full':'')} style={{'--occupied':Math.min(100,100*seats/cap)+'%'}} aria-label={seats+' מתוך '+cap+' מקומות תפוסים'}><b>{seats}/{cap}</b></span>
+                <RackMotif game={game}/><span className="rk-table-info"><span>{game==='rami'?'רמי':'רמי הורדות'} {(table.phase==='playing'||restarting) && <bdi dir="ltr">{tableCode(table.docId)}</bdi>}</span><strong>{rackAmount(table.minBuyIn)} <small>נק׳</small></strong>{(!watchOnly||!training||restarting)&&<small>{training?(watchOnly?(restarting?'סבב חדש':''):`${seats} משתתפים ממוחשבים`):charge}{!watchOnly&&mine?' · המקום שלך':!watchOnly&&table.phase==='playing'?' · לצפייה':''}</small>}</span>
+                {watchOnly?<span className="rk-watch-eye" role="img" aria-label="לצפייה בלבד" title="לצפייה בלבד"><i className="fa-solid fa-eye" aria-hidden="true"/></span>:<span className={'rk-ring'+(seats===cap?' full':'')} style={{'--occupied':Math.min(100,100*seats/cap)+'%'}} aria-label={seats+' מתוך '+cap+' מקומות תפוסים'}><b>{seats}/{cap}</b></span>}
             </button>
                 {onDelete && <button type="button" className="rk-close-table" onClick={onDelete}>סגירת שולחן</button>}</div>;
         }
@@ -4900,7 +4900,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             if (!playing.length) return null;
             return <section className="rk-active-tables" aria-labelledby={headingId} dir="rtl">
                 <h2 id={headingId}>{game==='rami'?'רמי':'רמי הורדות'} · שולחנות פעילים ({playing.length})</h2>
-                <ul className="rk-table-grid">{playing.map(t=><li key={t.docId}><RackTableRow table={t} game={t.type} fee={fee} onJoin={()=>onWatch(t.docId)} onDelete={onClose && !t.tournamentId ? ()=>onClose([t]) : null}/></li>)}</ul>
+                <ul className="rk-table-grid">{playing.map(t=><li key={t.docId}><RackTableRow table={t} game={t.type} fee={fee} watchOnly onJoin={()=>onWatch(t.docId)} onDelete={onClose && !t.tournamentId ? ()=>onClose([t]) : null}/></li>)}</ul>
             </section>;
         }
         function canOpenManagement(user){
@@ -6223,7 +6223,7 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 try {
                     const bi = Math.max(1, round2(Number(game==='rummikub'?newTableOptions.buyIn:ramiOpts.buyIn) || 100));
                     await window.fb.httpsCallable(window.fb.functions, 'ramiOpenBotTable')({ kind, game, buyIn: bi });
-                    showToast(kind === 'bots' ? 'שולחן הבוטים נפתח' : kind === 'full' ? 'נפתח שולחן עם מקום פנוי אחד' : 'נפתח שולחן עם שני מקומות פנויים', 'success');
+                    showToast(kind === 'bots' ? 'נפתח שולחן לצפייה' : kind === 'full' ? 'נפתח שולחן עם מקום פנוי אחד' : 'נפתח שולחן עם שני מקומות פנויים', 'success');
                 } catch (e) { showToast(fnErr(e), 'error'); }
                 finally { setBotTblBusy(false); }
             };

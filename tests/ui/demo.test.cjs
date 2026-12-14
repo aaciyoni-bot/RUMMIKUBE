@@ -126,9 +126,10 @@ function assertTiles(game) {
     Object.defineProperty(w.navigator, 'clipboard', {configurable:true, value:{writeText:async value => copies.push(value)}});
     const renderLobby = id => React.act(() => root.render(React.createElement(RackHome, {
         user:{uid:'guest-test', username:chosenNickname, playerId:id, deviceGuest:true},
-        tables:[], showToast:(...args) => toasts.push(args),
+        tables:[{players:{human:{isBot:false},virtual:{isBot:true}}},{players:{human:{isBot:false},second:{isBot:false},out:{out:true}}}], showToast:(...args) => toasts.push(args),
     })));
     await renderLobby(playerId);
+    assert.equal([...w.document.querySelectorAll('.rk-facts dt')].find(e=>e.textContent==='שחקנים בשולחנות פנויים').nextElementSibling.textContent,'2');
     assert.equal(w.document.querySelector('.rk-player-id-value bdi').textContent, playerId);
     await React.act(async () => button('העתקת מזהה שחקן').click());
     assert.deepEqual(copies, [playerId]);
