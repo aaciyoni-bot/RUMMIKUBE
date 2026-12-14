@@ -87,7 +87,7 @@ const render = table => React.act(()=>root.render(React.createElement(w.view,{ke
     const list=game=>React.act(()=>root.render(React.createElement(w.ActiveList,{game,tables:w.activeTables(sessions),fee:10,onWatch:id=>watch=id})));
     await list();assert.equal(w.document.querySelectorAll('#playing-rami + ul li').length,10);
     assert.equal(w.document.querySelectorAll('#playing-rummikub + ul li').length,10);
-    assert.match(w.document.querySelector('#root').textContent,/משחק אימון אוטומטי · סבב חדש/);
+    assert.match(w.document.querySelector('#root').textContent,/4 בוטים · סבב חדש/);
     await React.act(()=>el('#playing-rami + ul li button').click());assert.equal(watch,'rami-0');
     sessions[0].botTable=false;await list();assert.ok(Array.from(w.document.querySelectorAll('bdi'),e=>e.textContent).includes('rami-10'));
     await list('rummikub');assert.equal(w.document.querySelectorAll('.rk-table-grid li').length,10);
