@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v270';
+        window.__APP_VER = 'v271';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4373,14 +4373,21 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                     setError('האישור לא נשמר. אפשר לנסות שוב.'); setState('ready');
                 }
             };
+            // Check the server's stored consent during the normal connection splash.
+            // Never mount a consent form for a returning player until the server says it is needed.
+            if (state === 'loading') return <RackConnect/>;
+            if (state === 'unavailable') return <GuestPage><section className="max-w-md mx-auto p-5 space-y-4">
+                <h1 className="text-2xl font-bold">לא ניתן להתחבר כרגע</h1>
+                <p role="alert">החיבור לא הושלם. נסו שוב בעוד רגע.</p>
+                <button className="rk-btn" type="button" onClick={()=>{setState('loading');retry(n=>n+1);}}>ניסיון נוסף</button>
+                <button className="rk-btn" type="button" onClick={()=>window.fb.signOut(window.fb.auth)}>יציאה מהחשבון</button>
+            </section></GuestPage>;
             return <GuestPage><form className="max-w-md mx-auto p-5 space-y-4" onSubmit={submit}>
                 <h1 className="text-2xl font-bold">אישור תקנון הקלאב</h1>
-                {state === 'loading' ? <p role="status">בודקים אם כבר אישרת את התקנון…</p> :
-                state === 'unavailable' ? <div><p role="alert">לא הצלחנו לבדוק את האישור.</p><button className="rk-btn" type="button" onClick={()=>retry(n=>n+1)}>ניסיון נוסף</button></div> :
-                <><label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={state==='saving'} onChange={e=>setChecked(e.target.checked)}/>
+                <label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={state==='saving'} onChange={e=>setChecked(e.target.checked)}/>
                     <span>קראתי את תקנון הקלאב שנשלח אליי בוואטסאפ ואני מסכים לתנאיו.</span></label>
-                    {error && <p role="alert">{error}</p>}
-                    <button className="rk-btn" disabled={!checked || state!=='ready'}>{state==='saving'?'שומרים אישור…':'אישור וכניסה לקלאב'}</button></>}
+                {error && <p role="alert">{error}</p>}
+                <button className="rk-btn" disabled={!checked || state!=='ready'}>{state==='saving'?'שומרים אישור…':'אישור וכניסה לקלאב'}</button>
                 <button className="rk-btn" type="button" onClick={()=>window.fb.signOut(window.fb.auth)}>יציאה מהחשבון</button>
             </form></GuestPage>;
         }

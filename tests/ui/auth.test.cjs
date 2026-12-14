@@ -75,6 +75,31 @@ const root=ReactDOM.createRoot(w.document.getElementById('root'));
     await React.act(async()=>enter.click());
     assert.equal(acceptedUid,"member");
     assert.deepEqual(termsCalls.map(x=>x.action),['status','status','accept']);
+    // A returning player sees only the regular launch splash while checking stored consent.
+    let completeStatus;
+    const returningCalls=[];
+    w.fb.httpsCallable=()=>request=>{
+        returningCalls.push(request.action);
+        return new Promise(resolve=>{completeStatus=()=>resolve({data:{accepted:true,version:request.version}});});
+    };
+    function ReturningPlayer(){
+        const [uid,setUid]=React.useState(null);
+        return uid ? React.createElement('main',null,'לובי') : React.createElement(w.AuthTest.ClubTermsGate,{uid:'returning',onAccepted:setUid});
+    }
+    await React.act(()=>root.render(React.createElement(ReturningPlayer)));
+    assert.ok(w.document.querySelector('.rk-connection.rk-launch-art'));
+    assert.equal(w.document.querySelector('form, input[type=checkbox]'),null);
+    assert.doesNotMatch(w.document.getElementById('root').textContent,/תקנון|בודקים/);
+    await React.act(async()=>completeStatus());
+    assert.equal(w.document.getElementById('root').textContent,'לובי');
+    assert.deepEqual(returningCalls,['status']);
+    // Reloading / mounting again still checks the server without requesting consent again.
+    await React.act(()=>root.render(React.createElement(ReturningPlayer,{key:'new-session'})));
+    assert.ok(w.document.querySelector('.rk-connection.rk-launch-art'));
+    assert.equal(w.document.querySelector('form, input[type=checkbox]'),null);
+    await React.act(async()=>completeStatus());
+    assert.equal(w.document.getElementById('root').textContent,'לובי');
+    assert.deepEqual(returningCalls,['status','status']);
     let setting=80;
     w.fb.httpsCallable = () => async request => {
         if (request.action === 'setTarget') setting=request.target;
