@@ -66,7 +66,7 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
     const watchRow=w.document.querySelector('.rk-active-tables button.rk-table-link');
     assert.ok(watchRow);
     assert.match(w.document.querySelector('.rk-active-tables').textContent,/50.00/);
-    assert.doesNotMatch(body(),/91.00|שולחנות אימון|שולחן חדש/);
+    assert.doesNotMatch(body(),/91.00|שולחנות אימון|פתיחת שולחנות נוספים|שולחן חדש/);
     resume=undefined;
     await click(watchRow);
     assert.ok(w.document.querySelector('.rk-table-spectator .closed-stage'));
@@ -116,7 +116,14 @@ async function click(el){assert.ok(el);await React.act(async()=>el.click());}
         const user={...me,role,managedGames:['rami']};
         assert.equal(w.screens.canOpenManagement(user),true);
         await render(h(Lobby,{user}));await click(btn('רמי'));
-        assert.equal(body().includes('שולחן חדש'),expectsNew);assert.equal(body().includes('שולחנות אימון'),god);
+        assert.equal(body().includes('שולחן חדש'),expectsNew);
+        const trainingControls=w.document.querySelector('.rk-list-head .rk-bot-tables');
+        assert.equal(Boolean(trainingControls),god);
+        if (god) {
+            assert.equal(trainingControls.querySelector('h2').textContent,'פתיחת שולחנות נוספים');
+            assert.equal(trainingControls.querySelectorAll('button').length,3);
+            assert.ok(trainingControls.querySelector('button').textContent.includes('שולחן לצפייה'));
+        }
         await render(h(w.screens.BackofficeView,{user,clubSettings:{rakePct:6,ownerUid:'another'},showToast:noop}));
         assert.equal(!!btn('מילוי שולחנות'),god);
         if(god){
