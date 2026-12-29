@@ -123,6 +123,119 @@ const root=ReactDOM.createRoot(w.document.getElementById('root'));
     }
     await adjust(65);
     await adjust(95);
+    // The Android shell exposes the existing player login. No production calls.
+    const {createGuestWallet}=require('../../functions/guestWallet');
+    const records=new Map();
+    const doc=path=>({path,get:async()=>({exists:records.has(path),data:()=>records.get(path)})});
+    const db={doc,runTransaction:async cb=>cb({
+        get:r=>r.get(), set:(r,d)=>records.set(r.path,d),
+        create:(r,d)=>{assert.ok(!records.has(r.path));records.set(r.path,d);}
+    })};
+    class TestError extends Error {constructor(code,message){super(message);this.code=code;}}
+    const serve=createGuestWallet({db,auth:{createCustomToken:async uid=>uid},HttpsError:TestError,now:()=>1234});
+    const run=data=>serve({data,rawRequest:{ip:'fixture'}});
+    const identity={username:'TestPlayer',password:require('node:crypto').randomUUID()};
+    const {token:uid}=await run({op:'signup',...identity});
+    const membership=records.get('memberships/'+uid+'_main');
+    assert.equal(membership.role,'player');
+    assert.equal(membership.balance,0);
+    const original=JSON.stringify(membership);
+    const seen=[];
+    const loggedIn=[];
+    w.RKNative={googleSignIn:async()=>{throw new Error('unexpected native sign-in');}};
+    w.fb.httpsCallable=(functions,name)=>async data=>{
+        assert.equal(name,'rkGuestWallet');
+        seen.push(data.op);
+        return {data:await run(data)};
+    };
+    w.fb.signInWithCustomToken=async (auth,id)=>{assert.equal(auth,w.fb.auth);loggedIn.push(id);};
+    const showLogin=async key=>{
+        await React.act(()=>root.render(React.createElement(w.AuthTest.AuthView,{key,onGuest:()=>assert.fail()})));
+        assert.ok(button(/היכנס כאורח/));
+        assert.ok(button(/Google/));
+        await React.act(async()=>button(/כניסה לחשבון קיים/).click());
+    };
+    await showLogin('first');
+    await React.act(async()=>button(/חזרה/).click());
+    assert.equal(w.document.querySelector('input[type=password]'),null);
+    await showLogin('second');
+    const attempt=async(password,twice=false)=>{
+        const form=w.document.querySelector('.rk-wallet-auth-form');
+        form.elements.username.value=' '+identity.username+' ';
+        form.elements.password.value=password;
+        const ev=()=>new w.Event('submit',{bubbles:true,cancelable:true});
+        await React.act(async()=>{
+            assert.equal(form.dispatchEvent(ev()),false);
+            if(twice) assert.equal(form.dispatchEvent(ev()),false);
+            const limit=Date.now()+5000;
+            while(form.elements.password.value && Date.now()<limit)await new Promise(r=>setTimeout(r,10));
+        });
+        assert.equal(form.elements.password.value,'');
+        assert.equal(form.getAttribute('aria-busy'),'false');
+        assert.ok(!w.document.body.textContent.includes(password));
+        assert.equal(w.localStorage.length,0);
+        assert.equal(w.sessionStorage.length,0);
+    };
+    await attempt('wrong-value-123');
+    assert.ok(w.document.querySelector('[role=alert]'));
+    assert.equal(loggedIn.length,0);
+    await attempt(identity.password,true);
+    assert.equal(w.document.querySelector('[role=alert]'),null);
+    await showLogin('third');
+    await attempt(identity.password);
+    assert.deepEqual(loggedIn,[uid,uid]);
+    assert.deepEqual(seen,['login','login','login']);
+    assert.equal(JSON.stringify(membership),original);
+    assert.equal([...records.keys()].filter(k=>k.startsWith('users/')).length,1);
+    membership.status='blocked';
+    await attempt(identity.password);
+    assert.ok(w.document.querySelector('[role=alert]'));
+    assert.equal(loggedIn.length,2);
+    console.log('PASS: Android reconnect, duplicate submit, denied access, credentials cleared, same player and balance.');
+    let reads=0, accepts=0, available=false;
+    const accepted=[];
+    w.fb.doc=(_db,collection,document)=>({collection,document});
+    w.fb.getDoc=async ref=>{
+        reads++;
+        assert.equal(ref.collection,'broadcasts');
+        assert.equal(ref.document,'club-2026-12-06-v1');
+        return {exists:()=>available,data:()=>({rulesText:'Sample rules <b>plain text</b>'})};
+    };
+    w.fb.httpsCallable=(_fn,name)=>async ({version,action})=>{
+        assert.equal(name,'rkClubTerms');
+        if(action==='accept') accepts++;
+        return {data:{version,accepted:action==='accept'}};
+    };
+    const gate=key=>React.act(async()=>root.render(React.createElement(w.AuthTest.ClubTermsGate,{
+        key,uid,onAccepted:id=>accepted.push(id)
+    })));
+    w.fb.auth.currentUser=null;
+    await gate(1);
+    assert.equal(reads,0);
+    assert.equal(w.document.querySelector('input[type=checkbox]'),null);
+    w.fb.auth.currentUser={uid};
+    await gate(2);
+    assert.equal(reads,1);
+    assert.equal(w.document.querySelector('input[type=checkbox]'),null);
+    available=true;
+    await React.act(async()=>button(/ניסיון נוסף/).click());
+    const rendered=w.document.querySelector('section[aria-label]');
+    assert.ok(rendered.textContent.includes('Sample rules <b>plain text</b>'));
+    assert.equal(rendered.querySelector('b'),null);
+    assert.ok(!w.document.body.textContent.includes('וואטסאפ'));
+    assert.equal(button(/אישור וכניסה/).disabled,true);
+    assert.equal(accepts,0);
+    await React.act(async()=>w.document.querySelector('input[type=checkbox]').click());
+    w.fb.auth.currentUser=null;
+    await React.act(async()=>button(/אישור וכניסה/).click());
+    assert.equal(accepts,0);
+    w.fb.auth.currentUser={uid};
+    await gate(3);
+    await React.act(async()=>w.document.querySelector('input[type=checkbox]').click());
+    await React.act(async()=>button(/אישור וכניסה/).click());
+    assert.equal(accepts,1);
+    assert.deepEqual(accepted,[uid]);
+    console.log('PASS: Android membership terms require current identity, loaded text and explicit consent.');
     await React.act(()=>root.unmount());
     w.close();
     console.log('PASS: two entry choices, Google retry, and nickname keyboard viewport.');

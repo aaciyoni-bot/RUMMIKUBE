@@ -1040,7 +1040,7 @@ body{font-feature-settings:'tnum';-webkit-font-smoothing:antialiased}.aurora-bg{
     <div id="root" class="h-full w-full"></div>
     <script>
         // Keep the displayed release in sync with the small update marker in version.txt.
-        window.__APP_VER = 'v274';
+        window.__APP_VER = 'v275';
         (function () {
             if (window.RKNative) return;
             let checking = false, navigating = false, retryAfter = 0;
@@ -4347,23 +4347,38 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             const [state, setState] = useState('loading');
             const [checked, setChecked] = useState(false);
             const [error, setError] = useState('');
+            const [rulesText, setRulesText] = useState('');
+            const inAndroid = !!window.RKNative?.googleSignIn;
             const [attempt, retry] = useState(0);
             const invoke = action => window.fb.httpsCallable(window.fb.functions, 'rkClubTerms')({
                 action, version:CLUB_TERMS_VERSION, accepted:action === 'accept'
             });
             useEffect(() => {
                 let alive = true;
-                setState('loading'); setError('');
-                invoke('status').then(({data}) => {
+                setState('loading'); setError(''); setRulesText(''); setChecked(false);
+                invoke('status').then(async ({data}) => {
                     if (!alive) return;
-                    if (data.accepted && data.version === CLUB_TERMS_VERSION) onAccepted(uid);
-                    else setState('ready');
+                    if (data.version !== CLUB_TERMS_VERSION) throw Error();
+                    if (data.accepted) { onAccepted(uid); return; }
+                    if (inAndroid) {
+                        const {auth, db, doc, getDoc} = window.fb;
+                        if (!uid || auth.currentUser?.uid !== uid) throw Error();
+                        const record = await getDoc(doc(db,'broadcasts',CLUB_TERMS_VERSION));
+                        if (!alive) return;
+                        const content = record.exists() && record.data()?.rulesText;
+                        if (auth.currentUser?.uid !== uid || typeof content !== 'string' || !content.trim()) throw Error();
+                        setRulesText(content.trim());
+                    }
+                    setState('ready');
                 }).catch(() => { if (alive) setState('unavailable'); });
                 return () => { alive = false; };
-            }, [uid,attempt]);
+            }, [uid,attempt,inAndroid]);
             const submit = async event => {
                 event.preventDefault();
                 if (!checked || state !== 'ready') return;
+                if (inAndroid && (!rulesText || window.fb.auth.currentUser?.uid !== uid)) {
+                    setRulesText(''); setState('unavailable'); return;
+                }
                 setState('saving'); setError('');
                 try {
                     const {data} = await invoke('accept');
@@ -4384,8 +4399,10 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             </section></GuestPage>;
             return <GuestPage><form className="max-w-md mx-auto p-5 space-y-4" onSubmit={submit}>
                 <h1 className="text-2xl font-bold">אישור תקנון הקלאב</h1>
+                {inAndroid && <section aria-label="תקנון הקלאב" dir="auto"
+                    style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.6}}>{rulesText}</section>}
                 <label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={state==='saving'} onChange={e=>setChecked(e.target.checked)}/>
-                    <span>קראתי את תקנון הקלאב שנשלח אליי בוואטסאפ ואני מסכים לתנאיו.</span></label>
+                    <span>{inAndroid ? 'קראתי את תקנון הקלאב ואני מסכים לתנאיו.' : 'קראתי את תקנון הקלאב שנשלח אליי בוואטסאפ ואני מסכים לתנאיו.'}</span></label>
                 {error && <p role="alert">{error}</p>}
                 <button className="rk-btn" disabled={!checked || state!=='ready'}>{state==='saving'?'שומרים אישור…':'אישור וכניסה לקלאב'}</button>
                 <button className="rk-btn" type="button" onClick={()=>window.fb.signOut(window.fb.auth)}>יציאה מהחשבון</button>
@@ -5004,7 +5021,63 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
             return authPage;
         }
 
+        function ReturningPlayerSignIn({onBack}) {
+            const authPage = useAuthViewport();
+            const inFlight = React.useRef(false);
+            const [busy,setBusy] = useState(false);
+            const [error,setError] = useState('');
+            async function submit(event) {
+                event.preventDefault();
+                if (inFlight.current) return;
+                const form = event.currentTarget;
+                const username = form.elements.username.value.normalize('NFKC').trim();
+                const passwordField = form.elements.password;
+                if (!username || !passwordField.value) {
+                    setError('הזינו שם משתמש וסיסמה.');
+                    return;
+                }
+                inFlight.current = true;
+                setBusy(true);
+                setError('');
+                try {
+                    const result = await guestWallet({op:'login', username, password:passwordField.value});
+                    if (typeof result?.token !== 'string' || !result.token) throw Error();
+                    await window.fb.signInWithCustomToken(window.fb.auth, result.token);
+                } catch (err) {
+                    const code = String(err?.code || '').replace(/^functions\//, '');
+                    if (code === 'resource-exhausted') setError('יותר מדי ניסיונות. נסו שוב מאוחר יותר.');
+                    else if (['unauthenticated','invalid-argument','permission-denied'].includes(code)) {
+                        setError('לא ניתן להיכנס עם הפרטים האלה. בדקו את שם המשתמש והסיסמה.');
+                    } else setError('החיבור לא הושלם. בדקו את החיבור לאינטרנט ונסו שוב.');
+                } finally {
+                    passwordField.value = '';
+                    inFlight.current = false;
+                    setBusy(false);
+                }
+            }
+            return <div className="rk-auth-page" ref={authPage}>
+                <SignInFrame title="כניסה לחשבון קיים">
+                    <form className="rk-wallet-form rk-wallet-auth-form" onSubmit={submit} method="post" aria-busy={busy}>
+                        <label>שם משתמש
+                            <input name="username" dir="auto" autoComplete="username" autoCapitalize="none"
+                                spellCheck={false} required disabled={busy} maxLength={24}/>
+                        </label>
+                        <label>סיסמה
+                            <input name="password" type="password" dir="ltr" autoComplete="current-password"
+                                required disabled={busy} maxLength={128}/>
+                        </label>
+                        {error && <p className="auth-error" role="alert">{error}</p>}
+                        <div className="rk-wallet-auth-actions">
+                            <button type="submit" className="rk-btn rk-cyan" disabled={busy}>{busy ? 'מתחברים…' : 'כניסה'}</button>
+                            <button type="button" className="rk-btn" disabled={busy} onClick={onBack}>חזרה</button>
+                        </div>
+                    </form>
+                </SignInFrame>
+            </div>;
+        }
+
         function AuthView({onGuest}) {
+            const [returning,setReturning] = useState(false);
             const [pendingMethod, setPendingMethod] = useState(null);
             const [loginErr, setLoginErr] = useState('');
             // האם אנחנו בתוך דפדפן מוטמע (וואטסאפ/פייסבוק/אינסטגרם) - גוגל חוסם OAuth שם
@@ -5038,8 +5111,12 @@ function ChatPanel({chat,meUid,onSend,onClose,className,targets=[],mutedUids=[],
                 catch (error) { setLoginErr(walletError(error)); }
                 finally { setPendingMethod(null); }
             };
+            if (returning) return <ReturningPlayerSignIn onBack={()=>setReturning(false)}/>;
             return <div className="rk-auth-page">
                 <RackSignIn onGoogle={doLogin} onGuest={doGuest} pendingMethod={pendingMethod}>
+                    {window.RKNative?.googleSignIn && <button type="button" disabled={!!pendingMethod}
+                        style={{minHeight:44,marginTop:6,color:'#c3f1ff',textDecoration:'underline',fontWeight:600}}
+                        onClick={()=>{setLoginErr('');setReturning(true);}}>כניסה לחשבון קיים</button>}
                     {loginErr && <p role="alert" className="auth-error">{loginErr}</p>}
                     {inApp && !window.RKNative && <p className="text-amber-300/90 text-[11px] font-bold mt-4 leading-relaxed">לכניסה עם Google מתוך WhatsApp או Facebook, פתחו את האתר בדפדפן.</p>}
                 </RackSignIn>
